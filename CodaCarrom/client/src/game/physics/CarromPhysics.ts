@@ -2,6 +2,8 @@ import Matter from 'matter-js';
 import type { Coin, Striker } from '../types';
 import {
   BASELINE_BOTTOM,
+  BASELINE_MAX_X,
+  BASELINE_MIN_X,
   BOARD_SIZE,
   COIN_DENSITY,
   COIN_FRICTION,
@@ -15,6 +17,7 @@ import {
   SLEEP_THRESHOLD,
   STRIKER_DENSITY,
   STRIKER_RADIUS,
+  STRIKER_RESTITUTION,
   VELOCITY_ITERATIONS,
   WALL_FRICTION,
   WALL_RESTITUTION,
@@ -70,6 +73,35 @@ export class CarromPhysics {
     return this.pockets;
   }
 
+  /**
+   * Current active collision contacts (for the debug overlay).
+   * Returns each contact point with its collision normal.
+   */
+  getContacts(): Array<{ x: number; y: number; nx: number; ny: number }> {
+    type RawPair = {
+      isActive: boolean;
+      isSensor: boolean;
+      collision: {
+        normal: { x: number; y: number };
+        supports: Array<{ x: number; y: number }>;
+      };
+      bodyA: Matter.Body;
+      bodyB: Matter.Body;
+    };
+    const pairs = (this.engine as unknown as { pairs: { list: RawPair[] } }).pairs.list;
+    const contacts: Array<{ x: number; y: number; nx: number; ny: number }> = [];
+    for (const pair of pairs) {
+      if (!pair.isActive || pair.isSensor) continue;
+      const { normal, supports } = pair.collision;
+      const support = supports[0] ?? {
+        x: (pair.bodyA.position.x + pair.bodyB.position.x) / 2,
+        y: (pair.bodyA.position.y + pair.bodyB.position.y) / 2,
+      };
+      contacts.push({ x: support.x, y: support.y, nx: normal.x, ny: normal.y });
+    }
+    return contacts;
+  }
+
   /** Apply a shot impulse to the striker. */
   shoot(direction: { x: number; y: number }, power: number): void {
     Sleeping.set(this.striker.body, false);
@@ -84,16 +116,46 @@ export class CarromPhysics {
     this.striker.active = true;
   }
 
-  /** Place the striker on the given baseline Y at the given X. */
+  /**
+   * Place the striker on the given baseline Y at the given X. If the spot
+   * overlaps an active coin, the X is slid deterministically to the nearest
+   * free position (mirrors the server), so placement never produces a
+   * violent solver separation.
+   */
   placeStriker(x: number, y: number): void {
+    const freeX = this.findFreeStrikerX(x, y);
     if (!this.striker.active) {
       World.add(this.world, this.striker.body);
       this.striker.active = true;
     }
     Sleeping.set(this.striker.body, false);
-    Body.setPosition(this.striker.body, { x, y });
+    Body.setPosition(this.striker.body, { x: freeX, y });
     Body.setVelocity(this.striker.body, { x: 0, y: 0 });
     Body.setAngularVelocity(this.striker.body, 0);
+  }
+
+  /**
+   * Slide the requested X to the nearest position where the striker does
+   * not overlap any active coin. Offsets are scanned outward in fixed
+   * steps, so identical inputs always yield identical placements.
+   */
+  private findFreeStrikerX(requestedX: number, y: number): number {
+    const minDist = STRIKER_RADIUS + COIN_RADIUS;
+    const overlaps = (px: number) =>
+      this.coins.some(
+        (c) =>
+          !c.pocketed &&
+          Math.hypot(c.body.position.x - px, c.body.position.y - y) < minDist + 1,
+      );
+    if (!overlaps(requestedX)) return requestedX;
+    const step = 4;
+    for (let off = step; off <= BOARD_SIZE; off += step) {
+      const left = requestedX - off;
+      const right = requestedX + off;
+      if (left >= BASELINE_MIN_X && !overlaps(left)) return left;
+      if (right <= BASELINE_MAX_X && !overlaps(right)) return right;
+    }
+    return requestedX;
   }
 
   /** Returns true when every coin and the striker are essentially at rest. */
@@ -291,7 +353,7 @@ export class CarromPhysics {
 
   private createStriker(): void {
     const body = Bodies.circle(BOARD_SIZE / 2, BASELINE_BOTTOM, STRIKER_RADIUS, {
-      restitution: COIN_RESTITUTION,
+      restitution: STRIKER_RESTITUTION,
       friction: COIN_FRICTION,
       frictionAir: FRICTION_AIR,
       density: STRIKER_DENSITY,

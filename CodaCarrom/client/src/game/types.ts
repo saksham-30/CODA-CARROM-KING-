@@ -49,3 +49,21 @@ export interface AimInfo {
   /** Power in [0, 1]. */
   power: number;
 }
+
+/** A single active collision contact (dev debug overlay). */
+export interface ContactPoint {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+}
+
+/** Dev-only physics debug payload for the renderer. */
+export interface PhysicsDebugInfo {
+  /** Fixed timestep in ms. */
+  fixedDt: number;
+  /** Physics steps taken for the current/last shot. */
+  steps: number;
+  /** Active collision contacts. */
+  contacts: ContactPoint[];
+}

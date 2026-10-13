@@ -1,13 +1,32 @@
 /**
- * Board and physics constants expressed in logical units.
- * The board is a square of side BOARD_SIZE; the renderer scales
- * these units to the available canvas pixels. No screen dimensions
- * are baked in here.
+ * Client configuration. All physics/gameplay values are DERIVED from
+ * `codacarrom-shared/constants` — the single source of truth shared with
+ * the authoritative server — so practice mode and multiplayer behave
+ * identically. Only visual-only constants (frame/cushion art) live here.
  */
 
-export const BOARD_SIZE = 800;
+import {
+  BASELINE_BOTTOM,
+  BASELINE_MAX_X,
+  BASELINE_MIN_X,
+  BASELINE_TOP,
+  BOARD,
+  GAME,
+  PHYSICS,
+  PIECE,
+  STRIKER,
+} from 'codacarrom-shared';
 
-/** Thickness of the wooden frame drawn around the cushions. */
+export {
+  BASELINE_BOTTOM,
+  BASELINE_MAX_X,
+  BASELINE_MIN_X,
+  BASELINE_TOP,
+};
+
+export const BOARD_SIZE = BOARD.size;
+
+/** Thickness of the wooden frame drawn around the cushions (visual only). */
 export const FRAME_THICKNESS = 48;
 
 /** Visual width of the cushion (bumper) strip drawn inside the frame. */
@@ -16,77 +35,72 @@ export const CUSHION_THICKNESS = 22;
 /** Inner playing area (cushion to cushion). */
 export const PLAY_SIZE = BOARD_SIZE;
 
-/** Corner pocket radius (capture region and visible hole). */
-export const POCKET_RADIUS = 32;
-
-/** Position of each pocket centre. */
-export const POCKETS = [
-  { x: 0, y: 0 },
-  { x: BOARD_SIZE, y: 0 },
-  { x: 0, y: BOARD_SIZE },
-  { x: BOARD_SIZE, y: BOARD_SIZE },
-] as const;
-
-/** Coin radius. */
-export const COIN_RADIUS = 15;
-
-/** Striker radius. */
-export const STRIKER_RADIUS = 19;
+/** Corner pocket radius — matches the visible hole. */
+export const POCKET_RADIUS = BOARD.pocketRadius;
 
 /**
- * Restitution (bounciness). Matter.js uses the max of the two bodies'
- * restitution, so a higher wall restitution makes cushion rebounds
- * lively while coin-coin collisions stay soft (good momentum transfer).
+ * Radius at which a coin/striker centre is captured by a pocket.
+ * Slightly smaller than the visible hole to model the rim lip, so coins
+ * grazing the edge stay in play.
  */
-export const COIN_RESTITUTION = 0.15;
-export const WALL_RESTITUTION = 0.55;
+export const POCKET_CAPTURE_RADIUS = POCKET_RADIUS - PHYSICS.pocketCaptureInset;
+
+/** Position of each pocket centre. */
+export const POCKETS = BOARD.pockets;
+
+/** Coin radius. */
+export const COIN_RADIUS = PIECE.radius;
+
+/** Striker radius. */
+export const STRIKER_RADIUS = STRIKER.radius;
+
+/**
+ * Restitution (bounciness) per body. Matter.js uses the MAX of the two
+ * bodies' restitution per collision pair, so:
+ *   coin-coin    -> COIN_RESTITUTION
+ *   striker-coin -> STRIKER_RESTITUTION (highest)
+ *   coin-cushion -> WALL_RESTITUTION
+ */
+export const COIN_RESTITUTION = PHYSICS.coinRestitution;
+export const STRIKER_RESTITUTION = PHYSICS.strikerRestitution;
+export const WALL_RESTITUTION = PHYSICS.cushionRestitution;
 
 /**
  * Contact friction. Mostly irrelevant for free sliding (coins aren't
  * in contact with a board-surface body), but affects energy loss during
  * coin-coin and coin-wall collisions.
  */
-export const COIN_FRICTION = 0.05;
-export const WALL_FRICTION = 0.02;
+export const COIN_FRICTION = PHYSICS.coinFriction;
+export const WALL_FRICTION = PHYSICS.cushionFriction;
 
 /**
  * Air friction — the primary deceleration for sliding coins.
- * Applied every step regardless of contact. Tuned so a full-power
- * shot travels roughly one board length before stopping.
+ * Applied every step regardless of contact.
  */
-export const FRICTION_AIR = 0.022;
+export const FRICTION_AIR = PHYSICS.frictionAir;
 
 /** Density of coins and striker. Striker is heavier so it transfers
  *  momentum well without being launched by lighter coins. */
-export const COIN_DENSITY = 0.002;
-export const STRIKER_DENSITY = 0.003;
+export const COIN_DENSITY = PIECE.density;
+export const STRIKER_DENSITY = STRIKER.density;
 
 /** Speed below which a body is considered at rest. */
-export const REST_SPEED = 0.08;
+export const REST_SPEED = PHYSICS.restSpeed;
 
 /** Matter.js solver configuration. More iterations prevent tunneling
  *  and overlap in tight clusters. Position iterations are the main
  *  overlap resolver; velocity iterations handle bounce accuracy. */
-export const POSITION_ITERATIONS = 14;
-export const VELOCITY_ITERATIONS = 8;
+export const POSITION_ITERATIONS = PHYSICS.positionIterations;
+export const VELOCITY_ITERATIONS = PHYSICS.velocityIterations;
 /** Steps a body must stay slow before Matter puts it to sleep. */
-export const SLEEP_THRESHOLD = 60;
-
-/** Baseline Y for the bottom (white) player. */
-export const BASELINE_BOTTOM = BOARD_SIZE - 80;
-/** Baseline Y for the top (black) player. */
-export const BASELINE_TOP = 80;
-
-/** Horizontal travel range for the striker along its baseline. */
-export const BASELINE_MIN_X = 100;
-export const BASELINE_MAX_X = BOARD_SIZE - 100;
+export const SLEEP_THRESHOLD = PHYSICS.sleepThreshold;
 
 /** Number of coins per team. */
-export const COINS_PER_TEAM = 9;
+export const COINS_PER_TEAM = GAME.piecesPerTeam;
 
 /** Point values. */
-export const QUEEN_SCORE = 3;
-export const PIECE_SCORE = 1;
+export const QUEEN_SCORE = GAME.queenScore;
+export const PIECE_SCORE = GAME.pieceScore;
 
 /** Max velocity applied to the striker at full power (board units/step). */
-export const MAX_SHOT_IMPULSE = 17;
+export const MAX_SHOT_IMPULSE = STRIKER.maxSpeed;

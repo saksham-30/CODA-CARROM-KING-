@@ -1,5 +1,5 @@
 import type { ActivePlayer, Coin, GamePhase } from '../types';
-import { COINS_PER_TEAM, PIECE_SCORE, POCKET_RADIUS, POCKETS, QUEEN_SCORE } from '../config';
+import { COINS_PER_TEAM, PIECE_SCORE, POCKET_CAPTURE_RADIUS, POCKETS, QUEEN_SCORE } from '../config';
 
 /**
  * Resolutions returned from {@link RuleEngine.finalizeTurn} so the
@@ -51,7 +51,9 @@ export class RuleEngine {
       if (coin.pocketed) continue;
       const { x, y } = coin.body.position;
       for (const p of POCKETS) {
-        if (Math.hypot(x - p.x, y - p.y) < POCKET_RADIUS) {
+        // Capture radius is slightly smaller than the visible hole (rim
+        // lip): a coin must genuinely tip in, not just graze the edge.
+        if (Math.hypot(x - p.x, y - p.y) < POCKET_CAPTURE_RADIUS) {
           pocketed.push(coin);
           break;
         }
@@ -63,7 +65,7 @@ export class RuleEngine {
   /** Returns true if the striker body is inside a pocket. */
   isStrikerPocketed(strikerPos: { x: number; y: number }): boolean {
     for (const p of POCKETS) {
-      if (Math.hypot(strikerPos.x - p.x, strikerPos.y - p.y) < POCKET_RADIUS) {
+      if (Math.hypot(strikerPos.x - p.x, strikerPos.y - p.y) < POCKET_CAPTURE_RADIUS) {
         return true;
       }
     }

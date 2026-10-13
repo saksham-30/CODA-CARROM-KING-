@@ -92,7 +92,10 @@ export class GameEngine {
       this.currentPlayerId = id;
       this.phase = 'waiting';
     } else if (this.players.length === 2) {
-      this.phase = 'aiming';
+      // A new match begins: re-derive every piece of match state so a
+      // rejoin after a disconnect can never inherit stale teams, scores,
+      // or striker placement from the previous match.
+      this.startFreshMatch();
     }
     return player;
   }
@@ -101,11 +104,37 @@ export class GameEngine {
     this.players = this.players.filter((p) => p.id !== id);
     if (this.players.length === 0) {
       this.reset();
-    } else if (this.currentPlayerId === id) {
-      // Hand the turn to the remaining player.
-      this.currentPlayerId = this.players[0].id;
-      this.players[0].isTurn = true;
+    } else if (this.players.length === 1) {
+      // The match collapsed: give the remaining player a clean waiting
+      // state (fresh board, white/bottom role) so the next join starts a
+      // coherent match instead of inheriting the abandoned one.
+      this.startFreshMatch();
     }
+  }
+
+  /**
+   * (Re)initialise all match state for the current player list: teams
+   * follow join order (first player = white = bottom baseline), scores
+   * reset, coins re-rack, striker returns to the white baseline.
+   */
+  private startFreshMatch(): void {
+    this.players.forEach((p, i) => {
+      p.team = i === 0 ? 'white' : 'black';
+      p.score = 0;
+      p.pocketed = 0;
+      p.isTurn = i === 0;
+    });
+    this.currentPlayerId = this.players[0].id;
+    this.turnNumber = 1;
+    this.winnerId = null;
+    this.queenPocketed = false;
+    this.queenNeedsCover = false;
+    this.queenPocketedBy = null;
+    this.foulThisTurn = false;
+    this.pocketedOwnThisTurn = false;
+    this.resetBoard();
+    this.placeStriker(BOARD.size / 2, BASELINE_BOTTOM);
+    this.phase = this.players.length === 2 ? 'aiming' : 'waiting';
   }
 
   /** Apply a strike from a player and run the simulation to completion. */
@@ -122,7 +151,7 @@ export class GameEngine {
     // Place the striker on the active player's baseline.
     const baselineY = player.team === 'white' ? BASELINE_BOTTOM : BASELINE_TOP;
     const clampedX = Math.max(BASELINE_MIN_X, Math.min(BASELINE_MAX_X, input.strikerX));
-    this.placeStriker(clampedX, baselineY);
+    this.placeStriker(this.findFreeStrikerX(clampedX, baselineY), baselineY);
 
     // Apply shot velocity.
     const mag = Math.hypot(input.direction.x, input.direction.y) || 1;
@@ -141,9 +170,8 @@ export class GameEngine {
 
   /** Step the physics engine until everything is at rest. */
   private simulate(): void {
-    const maxSteps = 60 * 10; // safety cap: ~10 seconds
     let steps = 0;
-    while (steps++ < maxSteps && !this.isSettled()) {
+    while (steps++ < PHYSICS.maxSettleSteps && !this.isSettled()) {
       Engine.update(this.engine, PHYSICS.fixedDt);
       this.detectPockets();
     }
@@ -151,11 +179,12 @@ export class GameEngine {
 
   /** Check for coins / striker overlapping a pocket and remove them. */
   private detectPockets(): void {
+    const captureR = BOARD.pocketRadius - PHYSICS.pocketCaptureInset;
     for (const coin of this.coins) {
       if (coin.pocketed) continue;
       const { x, y } = coin.body.position;
       for (const p of BOARD.pockets) {
-        if (Math.hypot(x - p.x, y - p.y) < BOARD.pocketRadius) {
+        if (Math.hypot(x - p.x, y - p.y) < captureR) {
           this.pocketCoin(coin);
           break;
         }
@@ -165,7 +194,7 @@ export class GameEngine {
     if (this.striker.active) {
       const { x, y } = this.striker.body.position;
       for (const p of BOARD.pockets) {
-        if (Math.hypot(x - p.x, y - p.y) < BOARD.pocketRadius) {
+        if (Math.hypot(x - p.x, y - p.y) < captureR) {
           this.pocketStriker();
           break;
         }
@@ -285,10 +314,10 @@ export class GameEngine {
     for (const coin of this.coins) {
       if (coin.pocketed) continue;
       if (coin.body.isSleeping) continue;
-      if (this.bodySpeed(coin.body) > PHYSICS.restThreshold) return false;
+      if (this.bodySpeed(coin.body) > PHYSICS.restSpeed) return false;
     }
     const s = this.striker;
-    if (s.active && !s.body.isSleeping && this.bodySpeed(s.body) > PHYSICS.restThreshold) {
+    if (s.active && !s.body.isSleeping && this.bodySpeed(s.body) > PHYSICS.restSpeed) {
       return false;
     }
     return true;
@@ -296,6 +325,32 @@ export class GameEngine {
 
   private bodySpeed(body: Matter.Body): number {
     return Math.hypot(body.velocity.x, body.velocity.y);
+  }
+
+  /**
+   * Slide the requested baseline X to the nearest position where the
+   * striker does not overlap any active coin. Deterministic: offsets are
+   * scanned outward in fixed steps so identical inputs yield identical
+   * placements. Returns the original (clamped) X when already free.
+   */
+  private findFreeStrikerX(requestedX: number, baselineY: number): number {
+    const x = Math.max(BASELINE_MIN_X, Math.min(BASELINE_MAX_X, requestedX));
+    const minDist = STRIKER.radius + PIECE.radius;
+    const overlaps = (px: number) =>
+      this.coins.some(
+        (c) =>
+          !c.pocketed &&
+          Math.hypot(c.body.position.x - px, c.body.position.y - baselineY) < minDist + 1,
+      );
+    if (!overlaps(x)) return x;
+    const step = 4;
+    for (let off = step; off <= BOARD.size; off += step) {
+      const left = x - off;
+      const right = x + off;
+      if (left >= BASELINE_MIN_X && !overlaps(left)) return left;
+      if (right <= BASELINE_MAX_X && !overlaps(right)) return right;
+    }
+    return x;
   }
 
   private placeStriker(x: number, y: number): void {
@@ -309,9 +364,16 @@ export class GameEngine {
     Body.setAngularVelocity(this.striker.body, 0);
   }
 
+  /**
+   * Prepare the striker for the next turn. The body MUST be re-added to
+   * the world here if it was removed by a pocket — setting `active` alone
+   * would leave a ghost body: `placeStriker` skips its own World.add
+   * because `active` is already true, so the next shot would never collide
+   * with anything.
+   */
   private restoreStriker(): void {
-    // Re-add to the world if it was removed.
     if (!this.striker.active) {
+      World.add(this.world, this.striker.body);
       this.striker.active = true;
     }
   }
@@ -344,9 +406,7 @@ export class GameEngine {
   }
 
   reset(): void {
-    for (const coin of this.coins) World.remove(this.world, coin.body);
-    this.coins = [];
-    World.remove(this.world, this.striker.body);
+    this.resetBoard();
 
     this.players = [];
     this.currentPlayerId = null;
@@ -358,7 +418,13 @@ export class GameEngine {
     this.queenPocketedBy = null;
     this.foulThisTurn = false;
     this.pocketedOwnThisTurn = false;
+  }
 
+  /** Remove and re-create all coin and striker bodies at their spawn layout. */
+  private resetBoard(): void {
+    for (const coin of this.coins) World.remove(this.world, coin.body);
+    this.coins = [];
+    World.remove(this.world, this.striker.body);
     this.createCoins();
     this.createStriker();
   }
@@ -367,12 +433,17 @@ export class GameEngine {
     const t = 40;
     const common = {
       isStatic: true,
-      restitution: PHYSICS.restitution,
-      friction: PHYSICS.friction,
+      restitution: PHYSICS.cushionRestitution,
+      friction: PHYSICS.cushionFriction,
       frictionAir: PHYSICS.frictionAir,
     };
 
-    const wallLength = BOARD.size - BOARD.pocketRadius * 2;
+    // Each cushion ends (POCKET_RADIUS - PIECE_RADIUS) from the corner so
+    // the wall gap always sits inside the pocket capture circle for any
+    // coin hugging the cushion — a coin can never slip past the wall end
+    // without being captured. (Matches the client geometry exactly.)
+    const wallEndInset = BOARD.pocketRadius - PIECE.radius;
+    const wallLength = BOARD.size - wallEndInset * 2;
 
     this.walls = [
       Bodies.rectangle(BOARD.size / 2, -t / 2, wallLength, t, common),
@@ -397,7 +468,9 @@ export class GameEngine {
     const cx = BOARD.size / 2;
     const cy = BOARD.size / 2;
     const r = PIECE.radius;
-    const gap = r * 2.05;
+    // Spacing slightly above 2r so neighbours never overlap (no solver
+    // jitter on spawn) while keeping a tight, realistic pack.
+    const gap = r * 2.1;
     let id = 0;
 
     // Queen in the centre.
@@ -420,10 +493,10 @@ export class GameEngine {
 
   private makeCoin(color: PieceColor, x: number, y: number, id: number): ServerCoin {
     const body = Bodies.circle(x, y, PIECE.radius, {
-      restitution: PHYSICS.restitution,
-      friction: PHYSICS.friction,
+      restitution: PHYSICS.coinRestitution,
+      friction: PHYSICS.coinFriction,
       frictionAir: PHYSICS.frictionAir,
-      density: PIECE.mass,
+      density: PIECE.density,
       sleepThreshold: PHYSICS.sleepThreshold,
       label: 'coin',
     });
@@ -433,10 +506,10 @@ export class GameEngine {
 
   private createStriker(): void {
     const body = Bodies.circle(BOARD.size / 2, BASELINE_BOTTOM, STRIKER.radius, {
-      restitution: PHYSICS.restitution,
-      friction: PHYSICS.friction,
+      restitution: PHYSICS.strikerRestitution,
+      friction: PHYSICS.coinFriction,
       frictionAir: PHYSICS.frictionAir,
-      density: STRIKER.mass,
+      density: STRIKER.density,
       sleepThreshold: PHYSICS.sleepThreshold,
       label: 'striker',
     });

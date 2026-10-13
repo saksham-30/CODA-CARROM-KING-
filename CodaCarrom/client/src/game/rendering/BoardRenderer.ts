@@ -1,4 +1,4 @@
-import type { Coin, Striker, AimInfo } from '../types';
+import type { Coin, Striker, AimInfo, PhysicsDebugInfo } from '../types';
 import type { Piece as SharedPiece, PieceColor, StrikerState } from 'codacarrom-shared';
 import {
   BASELINE_BOTTOM,
@@ -55,7 +55,12 @@ export class BoardRenderer {
   }
 
   /** Render the full board state. */
-  render(coins: Coin[], striker: Striker, aim: AimInfo | null): void {
+  render(
+    coins: Coin[],
+    striker: Striker,
+    aim: AimInfo | null,
+    debug: PhysicsDebugInfo | null = null,
+  ): void {
     const { ctx, scale, cssSize } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, cssSize, cssSize);
@@ -73,6 +78,7 @@ export class BoardRenderer {
     this.drawCoins(coins);
     this.drawStriker(striker);
     if (aim) this.drawAimGuide(aim);
+    if (debug) this.drawDebug(coins, striker, debug);
 
     ctx.restore();
   }
@@ -552,5 +558,93 @@ export class BoardRenderer {
     ctx.beginPath();
     ctx.arc(strikerPos.x, strikerPos.y, arcRadius, -Math.PI / 2, -Math.PI / 2 + power * Math.PI * 2);
     ctx.stroke();
+  }
+
+  /**
+   * Dev-only physics debug overlay: body centres and radii, velocity
+   * vectors with speed labels, collision contacts with normals, and the
+   * timestep/step-count readout. Never drawn during normal gameplay.
+   */
+  private drawDebug(coins: Coin[], striker: Striker, debug: PhysicsDebugInfo): void {
+    const { ctx } = this;
+
+    const drawBodyDebug = (
+      x: number, y: number, r: number, vx: number, vy: number, tint: string,
+    ) => {
+      // Centre dot + radius circle.
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = tint;
+      ctx.lineWidth = 0.8;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Velocity vector, scaled for visibility.
+      const speed = Math.hypot(vx, vy);
+      if (speed > 0.01) {
+        const ex = x + vx * 12;
+        const ey = y + vy * 12;
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        ctx.fillStyle = '#22d3ee';
+        ctx.font = 'bold 13px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillText(speed.toFixed(1), x + 5, y - r - 5);
+      }
+    };
+
+    for (const coin of coins) {
+      if (coin.pocketed) continue;
+      drawBodyDebug(
+        coin.body.position.x, coin.body.position.y, COIN_RADIUS,
+        coin.body.velocity.x, coin.body.velocity.y,
+        'rgba(56, 189, 248, 0.9)',
+      );
+    }
+    if (striker.active) {
+      drawBodyDebug(
+        striker.body.position.x, striker.body.position.y, STRIKER_RADIUS,
+        striker.body.velocity.x, striker.body.velocity.y,
+        'rgba(250, 204, 21, 0.95)',
+      );
+    }
+
+    // Collision contacts + normals.
+    for (const c of debug.contacts) {
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x + c.nx * 26, c.y + c.ny * 26);
+      ctx.stroke();
+    }
+
+    // Readout bar in the bottom frame: timestep, steps, contact count.
+    const barY = BOARD_SIZE + FRAME_THICKNESS * 0.15;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(BOARD_SIZE / 2 - 150, barY, 300, FRAME_THICKNESS * 0.7);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 14px ui-monospace, SFMono-Regular, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      `dt ${debug.fixedDt.toFixed(2)}ms | steps ${debug.steps} | contacts ${debug.contacts.length}`,
+      BOARD_SIZE / 2,
+      barY + FRAME_THICKNESS * 0.35,
+    );
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   }
 }

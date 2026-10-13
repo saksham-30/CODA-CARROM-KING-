@@ -1,15 +1,20 @@
 /**
  * Game-wide constants shared between client and server.
- * All values are in logical board units where the board is a square
- * of side BOARD_SIZE. Keeping client and server on the same coordinate
- * system avoids physics drift and makes state sync trivial.
+ *
+ * SINGLE SOURCE OF TRUTH for physics. Both the local (practice) engine and
+ * the authoritative multiplayer engine import these values, so identical
+ * shots produce identical behaviour in both modes. Do not duplicate these
+ * values elsewhere.
+ *
+ * All values are in logical board units: the board is a square of side
+ * BOARD_SIZE, time is measured in fixed physics steps of fixedDt ms.
  */
 
 export const BOARD = {
   /** Side length of the playing square. */
   size: 800,
-  /** Corner pocket radius. */
-  pocketRadius: 34,
+  /** Corner pocket radius (visual hole radius; see PHYSICS.pocketCaptureInset). */
+  pocketRadius: 32,
   /** Positions of the four corner pockets. */
   pockets: [
     { x: 0, y: 0 },
@@ -21,27 +26,70 @@ export const BOARD = {
 
 export const STRIKER = {
   radius: 19,
-  mass: 0.003,
+  /** Density used for Matter body creation (g/unit^2 equivalent). */
+  density: 0.003,
   /** Maximum velocity applied to the striker on a full-power shot. */
-  maxSpeed: 18,
+  maxSpeed: 17,
 } as const;
 
 export const PIECE = {
   radius: 15,
-  mass: 0.002,
+  density: 0.002,
 } as const;
 
+/**
+ * Physics parameters.
+ *
+ * Restitution model (Matter.js): a collision pair uses the MAX of the two
+ * bodies' restitution and the MIN of their friction. Separate per-surface
+ * values are therefore expressed per body:
+ *   coin-coin     -> coinRestitution (both bodies share the value)
+ *   striker-coin  -> max(strikerRestitution, coinRestitution) = strikerRestitution
+ *   coin-cushion  -> max(cushionRestitution, coinRestitution) = cushionRestitution
+ *
+ * Tuning rationale (validated by client/test/physics.test.ts):
+ *  - coinRestitution 0.80: near-ivory momentum transfer; a head-on hit
+ *    between equal coins keeps ~82% of kinetic energy, so two-coin breaks
+ *    stay lively without energy gain.
+ *  - strikerRestitution 0.90: the heavier striker transfers power cleanly
+ *    into the pack.
+ *  - cushionRestitution 0.60: cushions absorb ~40% of normal speed, so a
+ *    coin crossing the board dies within one or two rebounds.
+ *  - frictionAir 0.02/step: primary deceleration for sliding; a full-power
+ *    shot (maxSpeed 17) travels roughly one board length before stopping.
+ *  - restSpeed 0.08: below this speed a body counts as stopped for turn
+ *    resolution; combined with sleeping this eliminates resting jitter.
+ */
 export const PHYSICS = {
-  restitution: 0.25,
-  friction: 0.02,
-  frictionAir: 0.02,
-  /** Speed below which a piece is considered stopped. */
-  restThreshold: 0.1,
-  /** Fixed timestep (ms) used by the physics solver. */
+  /** Fixed timestep (ms) used by both engines. Never vary this. */
   fixedDt: 1000 / 60,
-  positionIterations: 10,
-  velocityIterations: 6,
+  /** Solver iterations for stable contacts in tight clusters. */
+  positionIterations: 12,
+  velocityIterations: 8,
+  /** Steps a body must stay slow before Matter puts it to sleep. */
   sleepThreshold: 60,
+
+  /** See the restitution model comment above. */
+  coinRestitution: 0.8,
+  strikerRestitution: 0.9,
+  cushionRestitution: 0.6,
+
+  /** Contact friction (affects collision energy loss, not free sliding). */
+  coinFriction: 0.05,
+  cushionFriction: 0.02,
+  /** Linear damping per step — the main "surface friction" for sliding. */
+  frictionAir: 0.02,
+
+  /** Speed below which a piece is considered stopped. */
+  restSpeed: 0.08,
+  /**
+   * A coin is pocketed when its centre comes within
+   * pocketRadius - pocketCaptureInset of a pocket centre. The small inset
+   * models the rim lip so coins merely grazing the pocket edge stay in play.
+   */
+  pocketCaptureInset: 2,
+  /** Safety cap on simulation steps per shot (~10 seconds of sim). */
+  maxSettleSteps: 600,
 } as const;
 
 export const GAME = {

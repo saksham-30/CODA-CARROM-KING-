@@ -10,6 +10,7 @@
   "scripts": {
     "dev:client": "npm run dev -w codacarrom-client",
     "dev:server": "npm run dev -w codacarrom-server",
-    "build": "npm run build -w codacarrom-shared && npm run build -w codacarrom-server && npm run build -w codacarrom-client"
+    "build": "npm run build -w codacarrom-shared && npm run build -w codacarrom-server && npm run build -w codacarrom-client",
+    "test": "npm run test -w codacarrom-client && npm run test -w codacarrom-server"
   }
 }

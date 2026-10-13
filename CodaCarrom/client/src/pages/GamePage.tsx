@@ -27,6 +27,10 @@ export default function GamePage({ onExit }: GamePageProps) {
 
     const game = new CarromGame(canvas);
     gameRef.current = game;
+    // Dev-only physics debug overlay: append ?debug to the URL.
+    if (new URLSearchParams(window.location.search).has('debug')) {
+      game.setDebug(true);
+    }
     const unsub = game.onState(setSnap);
     game.start();
 

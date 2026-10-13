@@ -2,7 +2,7 @@ import { CarromPhysics } from './physics/CarromPhysics';
 import { BoardRenderer } from './rendering/BoardRenderer';
 import { StrikeController } from './controls/StrikeController';
 import { RuleEngine } from './rules/RuleEngine';
-import type { AimInfo, GameSnapshot } from './types';
+import type { AimInfo, GameSnapshot, PhysicsDebugInfo } from './types';
 import {
   BASELINE_BOTTOM,
   BASELINE_MAX_X,
@@ -32,6 +32,10 @@ export class CarromGame {
   private detachControls: (() => void) | null = null;
   private listeners = new Set<StateListener>();
   private winner: 'white' | 'black' | null = null;
+  /** Dev-only debug overlay; off during normal gameplay. */
+  private debug = false;
+  /** Physics steps consumed by the current/last shot (debug display). */
+  private stepsLastShot = 0;
 
   /** Fixed physics timestep in ms. Matter.js expects a consistent delta. */
   private readonly FIXED_STEP = 1000 / 60;
@@ -87,6 +91,11 @@ export class CarromGame {
     this.renderer.resize();
   }
 
+  /** Enable the dev-only physics debug overlay (off by default). */
+  setDebug(enabled: boolean): void {
+    this.debug = enabled;
+  }
+
   /** Reset the board to its initial state. */
   reset(): void {
     this.physics.reset();
@@ -107,6 +116,7 @@ export class CarromGame {
     if (this.rules.phase !== 'aiming') return;
     this.rules.phase = 'shooting';
     this.aim = null;
+    this.stepsLastShot = 0;
     this.physics.shoot(direction, power * MAX_SHOT_IMPULSE);
     this.emit();
   }
@@ -145,6 +155,7 @@ export class CarromGame {
         this.physics.step(this.FIXED_STEP);
         this.accumulator -= this.FIXED_STEP;
         steps++;
+        this.stepsLastShot++;
         this.checkPockets();
         if (this.physics.isSettled()) {
           settled = true;
@@ -191,7 +202,14 @@ export class CarromGame {
       this.controls.setStrikerPos({ x: s.body.position.x, y: s.body.position.y });
     }
 
-    this.renderer.render(this.physics.getCoins(), s, this.aim);
+    const debugInfo: PhysicsDebugInfo | null = this.debug
+      ? {
+          fixedDt: this.FIXED_STEP,
+          steps: this.stepsLastShot,
+          contacts: this.physics.getContacts(),
+        }
+      : null;
+    this.renderer.render(this.physics.getCoins(), s, this.aim, debugInfo);
     this.rafId = requestAnimationFrame(this.loop);
   };
 
