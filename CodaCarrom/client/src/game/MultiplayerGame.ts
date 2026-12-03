@@ -47,7 +47,8 @@ export class MultiplayerGame {
     const sameOrigin = new URL(serverUrl, window.location.href).origin === window.location.origin;
     const vercelSocketFunction = import.meta.env.PROD && sameOrigin;
     this.socket = io(serverUrl, {
-      path: vercelSocketFunction ? '/api/socket-io/socket.io' : '/socket.io',
+      path: vercelSocketFunction ? '/api/socket-io' : '/socket.io',
+      addTrailingSlash: !vercelSocketFunction,
       transports: vercelSocketFunction ? ['websocket'] : ['websocket', 'polling'],
     });
 
@@ -108,6 +109,10 @@ export class MultiplayerGame {
     this.socket.on('disconnect', () => {
       this.localPlayerId = null;
       onConnectionChange?.(false);
+    });
+    this.socket.on('connect_error', (error: Error) => {
+      onConnectionChange?.(false);
+      onError?.(`Could not connect to the multiplayer server. ${error.message}`);
     });
     if (this.socket.connected) joinConnection();
   }

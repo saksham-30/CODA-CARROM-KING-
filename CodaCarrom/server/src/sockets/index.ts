@@ -6,6 +6,11 @@ import { EVENT, isGameMode } from 'codacarrom-shared';
 
 const ROOM_ID_PATTERN = /^[A-Z0-9]{6}$/;
 
+interface SocketServerOptions {
+  path?: string;
+  addTrailingSlash?: boolean;
+}
+
 function isClientEvent(value: unknown): value is ClientEvent {
   if (!value || typeof value !== 'object') return false;
   const event = value as Record<string, unknown>;
@@ -26,8 +31,8 @@ function isClientEvent(value: unknown): value is ClientEvent {
 }
 
 /** Creates the Socket.IO server and routes each client to its room. */
-export function createSocketServer(httpServer: HttpServer): Server {
-  const io = new Server(httpServer, { cors: { origin: '*' } });
+export function createSocketServer(httpServer: HttpServer, options: SocketServerOptions = {}): Server {
+  const io = new Server(httpServer, { cors: { origin: '*' }, ...options });
   const rooms = new Map<string, GameRoom>();
   const roomBySocket = new Map<string, string>();
 
