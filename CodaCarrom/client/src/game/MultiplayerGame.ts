@@ -44,7 +44,12 @@ export class MultiplayerGame {
     onError?: (message: string | null) => void,
   ) {
     this.renderer = new BoardRenderer(canvas);
-    this.socket = io(serverUrl, { transports: ['websocket', 'polling'] });
+    const sameOrigin = new URL(serverUrl, window.location.href).origin === window.location.origin;
+    const vercelSocketFunction = import.meta.env.PROD && sameOrigin;
+    this.socket = io(serverUrl, {
+      path: vercelSocketFunction ? '/api/socket-io/socket.io' : '/socket.io',
+      transports: vercelSocketFunction ? ['websocket'] : ['websocket', 'polling'],
+    });
 
     this.controls = new StrikeController(
       canvas,

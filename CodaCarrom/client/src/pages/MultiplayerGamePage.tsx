@@ -35,7 +35,8 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const serverUrl = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3001';
+    const serverUrl = import.meta.env.VITE_SERVER_URL?.trim() ||
+      (import.meta.env.DEV ? 'http://localhost:3001' : window.location.origin);
     const game = new MultiplayerGame(
       canvas,
       serverUrl,
