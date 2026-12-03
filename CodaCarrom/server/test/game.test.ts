@@ -15,7 +15,7 @@
  *     striker on the white baseline) and shots physically reach the pack.
  */
 import { GameEngine } from '../src/game/GameEngine.js';
-import { BASELINE_BOTTOM, BOARD } from 'codacarrom-shared';
+import { BASELINE_BOTTOM, BOARD, PHYSICS } from 'codacarrom-shared';
 import type { GameState } from 'codacarrom-shared';
 
 let passed = 0;
@@ -59,6 +59,16 @@ function cornerDistance(pos: { x: number; y: number }, corner: { x: number; y: n
   return Math.hypot(pos.x - corner.x, pos.y - corner.y);
 }
 
+/** Drive the incremental server API exactly as a room's physics timer does. */
+function finishShot(engine: GameEngine): void {
+  assert(engine.getState().phase === 'simulating', 'accepted strike should enter simulation');
+  for (let step = 0; step < PHYSICS.maxSettleSteps; step++) {
+    if (engine.getState().phase !== 'simulating') return;
+    engine.advanceSimulation();
+  }
+  assert(engine.getState().phase !== 'simulating', 'shot exceeded the simulation safety cap');
+}
+
 // A ---------------------------------------------------------------------------
 test('A. both clients receive identical authoritative state after a shot', () => {
   const engine = new GameEngine();
@@ -69,6 +79,7 @@ test('A. both clients receive identical authoritative state after a shot', () =>
 
   // Alice shoots a safe shot wide of the pack (turn passes deterministically).
   engine.applyStrike('A', { direction: { x: 0.989, y: -0.148 }, power: 0.7, strikerX: 400 });
+  finishShot(engine);
   assertNoNaN(engine.getState('A'));
 
   const sa = sharedState(engine.getState('A'));
@@ -89,6 +100,7 @@ test('B. striker-pocket regression: next strike physically moves the striker', (
 
   // 1. Alice shoots wide — deterministic turn pass to Bob.
   engine.applyStrike('A', { direction: { x: 0.989, y: -0.148 }, power: 0.7, strikerX: 400 });
+  finishShot(engine);
   assert(engine.getState('A').currentPlayerId === 'B', 'turn should be B after a miss');
 
   // 2. Bob slides the striker along the top cushion into the top-right
@@ -96,6 +108,7 @@ test('B. striker-pocket regression: next strike physically moves the striker', (
   //    capture circle before any cushion contact ends the slide).
   const dir = { x: 0.939, y: -0.344 };
   engine.applyStrike('B', { direction: dir, power: 1, strikerX: 620 });
+  finishShot(engine);
   const afterPocket = engine.getState('A');
   const corner = BOARD.pockets[1]; // top-right (800, 0)
   const dist = cornerDistance(afterPocket.striker.position, corner);
@@ -109,6 +122,7 @@ test('B. striker-pocket regression: next strike physically moves the striker', (
   //    collided.
   const coinsBefore = afterPocket.pieces.map((p) => Math.hypot(p.position.x - 400, p.position.y - 400));
   engine.applyStrike('A', { direction: { x: 0, y: -1 }, power: 0.6, strikerX: 400 });
+  finishShot(engine);
   const after = engine.getState('A');
   assertNoNaN(after);
   assert(
@@ -128,8 +142,11 @@ test('C. determinism: identical inputs on fresh engines end identically', () => 
     engine.addPlayer('P1', 'One');
     engine.addPlayer('P2', 'Two');
     engine.applyStrike('P1', { direction: { x: 0.989, y: -0.148 }, power: 0.7, strikerX: 400 });
+    finishShot(engine);
     engine.applyStrike('P2', { direction: { x: 0, y: 1 }, power: 0.6, strikerX: 380 });
+    finishShot(engine);
     engine.applyStrike('P1', { direction: { x: 0, y: -1 }, power: 0.9, strikerX: 420 });
+    finishShot(engine);
     return sharedState(engine.getState('P1'));
   };
   const a = JSON.stringify(run());
@@ -153,6 +170,7 @@ test('D. no NaN in any broadcast state through a full exchange', () => {
     const state = engine.getState('P1');
     if (state.phase !== 'aiming' || state.currentPlayerId !== shot.player) continue;
     engine.applyStrike(shot.player, shot.input);
+    finishShot(engine);
     assertNoNaN(engine.getState(shot.player));
     resolved++;
   }
@@ -192,6 +210,7 @@ test('E. leave/rejoin starts a coherent match (teams, turn, striker, board)', ()
   // is placed on THEIR baseline and the shot travels through the centre.
   const before = JSON.stringify(fresh.pieces.map((p) => [p.position.x, p.position.y]));
   engine.applyStrike('P2', { direction: { x: 0, y: -1 }, power: 0.8, strikerX: 400 });
+  finishShot(engine);
   const after = engine.getState();
   const afterStr = JSON.stringify(after.pieces.map((p) => [p.position.x, p.position.y]));
   assert(afterStr !== before, 'strike after rejoin moved the coins (no dead shot)');

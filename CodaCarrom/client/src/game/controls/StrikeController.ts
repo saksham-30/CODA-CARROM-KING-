@@ -25,7 +25,7 @@ export class StrikeController {
   private strikerPos: { x: number; y: number } = { x: 0, y: 0 };
 
   /** Maximum drag distance that maps to full power. */
-  private readonly maxDrag = 180;
+  private readonly maxDrag = 150;
   /** Movement below this count as a tap (for striker repositioning). */
   private readonly tapThreshold = 8;
 

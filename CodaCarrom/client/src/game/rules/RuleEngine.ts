@@ -1,4 +1,5 @@
 import type { ActivePlayer, Coin, GamePhase } from '../types';
+import type { GameMode } from 'codacarrom-shared';
 import { COINS_PER_TEAM, PIECE_SCORE, POCKET_CAPTURE_RADIUS, POCKETS, QUEEN_SCORE } from '../config';
 
 /**
@@ -33,10 +34,13 @@ export class RuleEngine {
   whitePocketed = 0;
   blackPocketed = 0;
   queenPocketed = false;
+  /** Latches once the queen is legally covered during practice. */
+  queenCovered = false;
   /** Whether the queen still needs a covering coin this turn or next. */
   private queenNeedsCover = false;
   phase: GamePhase = 'aiming';
   activePlayer: ActivePlayer = 'white';
+  constructor(readonly mode: GameMode = 'classic') {}
   /** True if a foul occurred this turn (e.g. striker pocketed). */
   private foulThisTurn = false;
   /** True if the active player pocketed their own coin this turn. */
@@ -77,6 +81,20 @@ export class RuleEngine {
     const own = this.activePlayer;
     const opponent: ActivePlayer = own === 'white' ? 'black' : 'white';
 
+    if (this.mode === 'freestyle') {
+      const points = coin.color === 'red' ? QUEEN_SCORE : PIECE_SCORE;
+      if (coin.color === 'red') this.queenPocketed = true;
+      if (own === 'white') {
+        this.whiteScore += points;
+        this.whitePocketed += 1;
+      } else {
+        this.blackScore += points;
+        this.blackPocketed += 1;
+      }
+      this.pocketedOwnThisTurn = true;
+      return;
+    }
+
     if (coin.color === 'red') {
       this.queenPocketed = true;
       this.queenNeedsCover = true;
@@ -88,6 +106,7 @@ export class RuleEngine {
         // Queen covered — award queen points.
         this.addScore(own, QUEEN_SCORE);
         this.queenNeedsCover = false;
+        this.queenCovered = true;
       }
     } else if (coin.color === opponent) {
       this.foulThisTurn = true;
@@ -111,7 +130,7 @@ export class RuleEngine {
     let returnCoinFor: ActivePlayer | null = null;
 
     // Queen not covered this turn — send it back to the centre.
-    if (this.queenPocketedThisTurn && this.queenNeedsCover) {
+    if (this.mode === 'classic' && this.queenPocketedThisTurn && this.queenNeedsCover) {
       returnQueen = true;
       this.queenPocketed = false;
       this.queenNeedsCover = false;
@@ -137,7 +156,9 @@ export class RuleEngine {
     this.phase = 'aiming';
 
     const winner = this.determineWinner();
-    const gameOver = winner !== null;
+    const gameOver = this.mode === 'freestyle'
+      ? this.whitePocketed + this.blackPocketed >= COINS_PER_TEAM * 2 + 1
+      : winner !== null;
     if (gameOver) {
       this.phase = 'finished';
     }
@@ -151,6 +172,12 @@ export class RuleEngine {
    * leaves no winner (draw).
    */
   private determineWinner(): ActivePlayer | null {
+    if (this.mode === 'freestyle') {
+      if (this.whitePocketed + this.blackPocketed < COINS_PER_TEAM * 2 + 1) return null;
+      if (this.whiteScore > this.blackScore) return 'white';
+      if (this.blackScore > this.whiteScore) return 'black';
+      return null;
+    }
     const whiteDone = this.whitePocketed >= COINS_PER_TEAM;
     const blackDone = this.blackPocketed >= COINS_PER_TEAM;
     if (whiteDone && blackDone) {
@@ -165,7 +192,9 @@ export class RuleEngine {
 
   /** True when all coins of both colours are pocketed. */
   isGameOver(): boolean {
-    return this.whitePocketed >= COINS_PER_TEAM && this.blackPocketed >= COINS_PER_TEAM;
+    return this.mode === 'freestyle'
+      ? this.whitePocketed + this.blackPocketed >= COINS_PER_TEAM * 2 + 1
+      : this.whitePocketed >= COINS_PER_TEAM && this.blackPocketed >= COINS_PER_TEAM;
   }
 
   reset(): void {
@@ -174,11 +203,25 @@ export class RuleEngine {
     this.whitePocketed = 0;
     this.blackPocketed = 0;
     this.queenPocketed = false;
+    this.queenCovered = false;
     this.queenNeedsCover = false;
     this.foulThisTurn = false;
     this.pocketedOwnThisTurn = false;
     this.queenPocketedThisTurn = false;
     this.activePlayer = 'white';
+    this.phase = 'aiming';
+  }
+
+  /** Start a fresh rack while retaining the practice score and active side. */
+  rerack(): void {
+    this.whitePocketed = 0;
+    this.blackPocketed = 0;
+    this.queenPocketed = false;
+    this.queenCovered = false;
+    this.queenNeedsCover = false;
+    this.foulThisTurn = false;
+    this.pocketedOwnThisTurn = false;
+    this.queenPocketedThisTurn = false;
     this.phase = 'aiming';
   }
 

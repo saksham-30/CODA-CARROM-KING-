@@ -1,6 +1,7 @@
 import Matter from 'matter-js';
 import type {
   GameState,
+  GameMode,
   Piece,
   PieceColor,
   Player,
@@ -21,7 +22,7 @@ import {
   STRIKER,
 } from 'codacarrom-shared';
 
-const { Engine, World, Bodies, Body, Sleeping } = Matter;
+const { Engine, World, Bodies, Body, Sleeping, Events } = Matter;
 
 interface ServerCoin {
   id: string;
@@ -50,6 +51,7 @@ export class GameEngine {
   private walls: Matter.Body[] = [];
 
   private players: Player[] = [];
+  private mode: GameMode = 'classic';
   private currentPlayerId: PlayerId | null = null;
   private turnNumber = 1;
   private phase: GameState['phase'] = 'waiting';
@@ -61,6 +63,9 @@ export class GameEngine {
   /** Per-turn bookkeeping for rule resolution. */
   private foulThisTurn = false;
   private pocketedOwnThisTurn = false;
+  private simulationSteps = 0;
+  private simulationTick = 0;
+  private impactEvents: GameState['impactEvents'] = [];
 
   constructor() {
     this.engine = Engine.create({
@@ -73,10 +78,36 @@ export class GameEngine {
     this.buildStaticGeometry();
     this.createCoins();
     this.createStriker();
+    Events.on(this.engine, 'collisionStart', ({ pairs }) => {
+      for (const pair of pairs) {
+        if (pair.bodyA.isSensor || pair.bodyB.isSensor) continue;
+        const relativeSpeed = Math.hypot(
+          pair.bodyA.velocity.x - pair.bodyB.velocity.x,
+          pair.bodyA.velocity.y - pair.bodyB.velocity.y,
+        );
+        if (relativeSpeed < 1.5) continue;
+        const point = pair.collision.supports[0] ?? {
+          x: (pair.bodyA.position.x + pair.bodyB.position.x) / 2,
+          y: (pair.bodyA.position.y + pair.bodyB.position.y) / 2,
+        };
+        this.impactEvents?.push({
+          position: { x: point.x, y: point.y },
+          strength: Math.min(1, relativeSpeed / 14),
+        });
+      }
+    });
+  }
+
+  setMode(mode: GameMode): void {
+    if (this.players.length > 0 || this.mode === mode) return;
+    this.mode = mode;
+    this.resetBoard();
   }
 
   /** Add a player to the game. Returns the assigned player object. */
   addPlayer(id: PlayerId, name: string): Player | null {
+    const existing = this.players.find((player) => player.id === id);
+    if (existing) return existing;
     if (this.players.length >= 2) return null;
     const team: PlayerTeam = this.players.length === 0 ? 'white' : 'black';
     const player: Player = {
@@ -137,13 +168,24 @@ export class GameEngine {
     this.phase = this.players.length === 2 ? 'aiming' : 'waiting';
   }
 
-  /** Apply a strike from a player and run the simulation to completion. */
-  applyStrike(playerId: PlayerId, input: StrikeInput): void {
-    if (this.phase !== 'aiming') return;
-    if (playerId !== this.currentPlayerId) return;
+  /** Apply a validated strike request without blocking the server event loop. */
+  applyStrike(playerId: PlayerId, input: StrikeInput): boolean {
+    if (this.phase !== 'aiming' || playerId !== this.currentPlayerId) return false;
+    if (
+      !input ||
+      !input.direction ||
+      !Number.isFinite(input.direction.x) ||
+      !Number.isFinite(input.direction.y) ||
+      !Number.isFinite(input.power) ||
+      input.power < 0 ||
+      input.power > 1 ||
+      !Number.isFinite(input.strikerX)
+    ) return false;
+    const directionMagnitude = Math.hypot(input.direction.x, input.direction.y);
+    if (!Number.isFinite(directionMagnitude) || directionMagnitude < 1e-6) return false;
 
     const player = this.players.find((p) => p.id === playerId);
-    if (!player) return;
+    if (!player) return false;
 
     this.foulThisTurn = false;
     this.pocketedOwnThisTurn = false;
@@ -154,27 +196,46 @@ export class GameEngine {
     this.placeStriker(this.findFreeStrikerX(clampedX, baselineY), baselineY);
 
     // Apply shot velocity.
-    const mag = Math.hypot(input.direction.x, input.direction.y) || 1;
-    const nx = input.direction.x / mag;
-    const ny = input.direction.y / mag;
-    const power = Math.min(1, Math.max(0, input.power));
-    const speed = STRIKER.maxSpeed * power;
+    const nx = input.direction.x / directionMagnitude;
+    const ny = input.direction.y / directionMagnitude;
+    const speed = STRIKER.maxSpeed * input.power;
     Sleeping.set(this.striker.body, false);
     Body.setVelocity(this.striker.body, { x: nx * speed, y: ny * speed });
     Body.setAngularVelocity(this.striker.body, 0);
 
     this.phase = 'simulating';
-    this.simulate();
-    this.resolveTurn();
+    this.simulationSteps = 0;
+    return true;
   }
 
-  /** Step the physics engine until everything is at rest. */
-  private simulate(): void {
-    let steps = 0;
-    while (steps++ < PHYSICS.maxSettleSteps && !this.isSettled()) {
-      Engine.update(this.engine, PHYSICS.fixedDt);
-      this.detectPockets();
+  /** Advance an online shot by one real-time physics step. */
+  advanceSimulation(): boolean {
+    if (this.phase !== 'simulating') return false;
+
+    Engine.update(this.engine, PHYSICS.fixedDt);
+    this.simulationTick += 1;
+    this.detectPockets();
+    this.simulationSteps += 1;
+
+    if (this.isSettled()) {
+      this.settleRestingBodies();
+      this.resolveTurn();
+    } else if (this.simulationSteps >= PHYSICS.maxSettleSteps) {
+      // A pathological shot must not leave the room stuck simulating.
+      this.stopAllMotion();
+      this.resolveTurn();
     }
+    return true;
+  }
+
+  clearImpactEvents(): void {
+    this.impactEvents = [];
+  }
+
+  startRematch(): boolean {
+    if (this.phase !== 'finished' || this.players.length !== 2) return false;
+    this.startFreshMatch();
+    return true;
   }
 
   /** Check for coins / striker overlapping a pocket and remove them. */
@@ -219,6 +280,14 @@ export class GameEngine {
   private applyCoinRule(color: PieceColor): void {
     const player = this.currentPlayer();
     if (!player) return;
+
+    if (this.mode === 'freestyle') {
+      player.score += color === 'red' ? GAME.queenScore : GAME.pieceScore;
+      player.pocketed += 1;
+      if (color === 'red') this.queenPocketed = true;
+      this.pocketedOwnThisTurn = true;
+      return;
+    }
     const own = player.team;
     const opponent: PlayerTeam = own === 'white' ? 'black' : 'white';
 
@@ -247,7 +316,7 @@ export class GameEngine {
 
     // If the queen needs covering but the player didn't pocket their own coin,
     // the queen is returned to the centre (standard carrom rule).
-    if (this.queenNeedsCover && !this.pocketedOwnThisTurn) {
+    if (this.queenNeedsCover) {
       this.queenPocketed = false;
       this.queenNeedsCover = false;
       this.queenPocketedBy = null;
@@ -299,9 +368,9 @@ export class GameEngine {
   }
 
   private isGameOver(): boolean {
-    return (
-      this.coins.filter((c) => c.color !== 'red' && !c.pocketed).length === 0
-    );
+    return this.mode === 'freestyle'
+      ? this.coins.every((coin) => coin.pocketed)
+      : this.coins.filter((coin) => coin.color !== 'red').every((coin) => coin.pocketed);
   }
 
   private determineWinner(): PlayerId | null {
@@ -321,6 +390,35 @@ export class GameEngine {
       return false;
     }
     return true;
+  }
+
+  /** Clear sub-threshold drift so it cannot leak into the next turn. */
+  private settleRestingBodies(): void {
+    for (const coin of this.coins) {
+      if (coin.pocketed || this.bodySpeed(coin.body) > PHYSICS.restSpeed) continue;
+      Body.setVelocity(coin.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(coin.body, 0);
+      Sleeping.set(coin.body, true);
+    }
+    if (this.striker.active && this.bodySpeed(this.striker.body) <= PHYSICS.restSpeed) {
+      Body.setVelocity(this.striker.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(this.striker.body, 0);
+      Sleeping.set(this.striker.body, true);
+    }
+  }
+
+  private stopAllMotion(): void {
+    for (const coin of this.coins) {
+      if (coin.pocketed) continue;
+      Body.setVelocity(coin.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(coin.body, 0);
+      Sleeping.set(coin.body, true);
+    }
+    if (this.striker.active) {
+      Body.setVelocity(this.striker.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(this.striker.body, 0);
+      Sleeping.set(this.striker.body, true);
+    }
   }
 
   private bodySpeed(body: Matter.Body): number {
@@ -385,15 +483,19 @@ export class GameEngine {
       color: c.color,
       position: { x: c.body.position.x, y: c.body.position.y },
       pocketed: c.pocketed,
+      angle: c.body.angle,
     }));
 
     return {
+      simulationTick: this.simulationTick,
+      mode: this.mode,
       phase: this.phase,
       players: this.players.map((p) => ({ ...p })),
       pieces,
       striker: {
         position: { x: this.striker.body.position.x, y: this.striker.body.position.y },
         active: this.striker.active,
+        angle: this.striker.body.angle,
       },
       currentPlayerId: this.currentPlayerId,
       winnerId: this.winnerId,
@@ -402,6 +504,7 @@ export class GameEngine {
       queenNeedsCover: this.queenNeedsCover,
       queenPocketedBy: this.queenPocketedBy,
       localPlayerId,
+      impactEvents: this.impactEvents,
     };
   }
 
@@ -474,7 +577,9 @@ export class GameEngine {
     let id = 0;
 
     // Queen in the centre.
-    this.coins.push(this.makeCoin('red', cx, cy, id++));
+    if (this.mode !== 'disc-pool') {
+      this.coins.push(this.makeCoin('red', cx, cy, id++));
+    }
 
     // Inner ring of 6.
     for (let i = 0; i < 6; i++) {

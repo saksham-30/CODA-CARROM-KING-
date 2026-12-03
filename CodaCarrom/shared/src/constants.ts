@@ -29,7 +29,7 @@ export const STRIKER = {
   /** Density used for Matter body creation (g/unit^2 equivalent). */
   density: 0.003,
   /** Maximum velocity applied to the striker on a full-power shot. */
-  maxSpeed: 17,
+  maxSpeed: 40,
 } as const;
 
 export const PIECE = {
@@ -47,18 +47,11 @@ export const PIECE = {
  *   striker-coin  -> max(strikerRestitution, coinRestitution) = strikerRestitution
  *   coin-cushion  -> max(cushionRestitution, coinRestitution) = cushionRestitution
  *
- * Tuning rationale (validated by client/test/physics.test.ts):
- *  - coinRestitution 0.80: near-ivory momentum transfer; a head-on hit
- *    between equal coins keeps ~82% of kinetic energy, so two-coin breaks
- *    stay lively without energy gain.
- *  - strikerRestitution 0.90: the heavier striker transfers power cleanly
- *    into the pack.
- *  - cushionRestitution 0.60: cushions absorb ~40% of normal speed, so a
- *    coin crossing the board dies within one or two rebounds.
- *  - frictionAir 0.02/step: primary deceleration for sliding; a full-power
- *    shot (maxSpeed 17) travels roughly one board length before stopping.
- *  - restSpeed 0.08: below this speed a body counts as stopped for turn
- *    resolution; combined with sleeping this eliminates resting jitter.
+ *  - Moderate restitution keeps coin impacts and cushion rebounds crisp
+ *    without the pinball-like bouncing of the previous tuning.
+ *  - Board-face damping lets a clean shot travel, then settles it promptly.
+ *  - Slow pieces are frozen at turn resolution so tiny residual velocities
+ *    never carry into the next player's shot.
  */
 export const PHYSICS = {
   /** Fixed timestep (ms) used by both engines. Never vary this. */
@@ -67,21 +60,21 @@ export const PHYSICS = {
   positionIterations: 12,
   velocityIterations: 8,
   /** Steps a body must stay slow before Matter puts it to sleep. */
-  sleepThreshold: 60,
+  sleepThreshold: 24,
 
   /** See the restitution model comment above. */
-  coinRestitution: 0.8,
-  strikerRestitution: 0.9,
-  cushionRestitution: 0.6,
+  coinRestitution: 0.68,
+  strikerRestitution: 0.72,
+  cushionRestitution: 0.5,
 
   /** Contact friction (affects collision energy loss, not free sliding). */
   coinFriction: 0.05,
   cushionFriction: 0.02,
-  /** Linear damping per step — the main "surface friction" for sliding. */
-  frictionAir: 0.02,
+  /** Matter.js per-step damping tuned for a smooth but finite carrom glide. */
+  frictionAir: 0.05,
 
   /** Speed below which a piece is considered stopped. */
-  restSpeed: 0.08,
+  restSpeed: 0.18,
   /**
    * A coin is pocketed when its centre comes within
    * pocketRadius - pocketCaptureInset of a pocket centre. The small inset
@@ -89,7 +82,7 @@ export const PHYSICS = {
    */
   pocketCaptureInset: 2,
   /** Safety cap on simulation steps per shot (~10 seconds of sim). */
-  maxSettleSteps: 600,
+  maxSettleSteps: 360,
 } as const;
 
 export const GAME = {

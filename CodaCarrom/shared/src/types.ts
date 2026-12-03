@@ -9,6 +9,12 @@ export type PieceColor = 'white' | 'black' | 'red';
 
 export type PlayerTeam = 'white' | 'black';
 
+export type GameMode = 'classic' | 'freestyle' | 'disc-pool';
+
+export function isGameMode(value: unknown): value is GameMode {
+  return value === 'classic' || value === 'freestyle' || value === 'disc-pool';
+}
+
 export interface Vec2 {
   x: number;
   y: number;
@@ -20,12 +26,21 @@ export interface Piece {
   position: Vec2;
   /** Whether the piece has been pocketed and removed from the board. */
   pocketed: boolean;
+  /** Rotation in radians for the shallow engraved face detail. */
+  angle?: number;
 }
 
 export interface StrikerState {
   position: Vec2;
   /** Whether the striker is currently on the board (not pocketed). */
   active: boolean;
+  angle?: number;
+}
+
+export interface ImpactEvent {
+  position: Vec2;
+  /** Relative collision speed normalized to [0, 1]. */
+  strength: number;
 }
 
 export interface Player {
@@ -46,6 +61,9 @@ export type GamePhase =
   | 'finished';
 
 export interface GameState {
+  /** Monotonic authoritative physics step used to align multiplayer rendering. */
+  simulationTick: number;
+  mode: GameMode;
   phase: GamePhase;
   players: Player[];
   pieces: Piece[];
@@ -63,6 +81,8 @@ export interface GameState {
   queenPocketedBy: PlayerTeam | null;
   /** Id of the local player on this client (set by the server on join). */
   localPlayerId: PlayerId | null;
+  /** Transient impact cues generated during the latest physics step. */
+  impactEvents?: ImpactEvent[];
 }
 
 /**

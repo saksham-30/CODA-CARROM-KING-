@@ -4,8 +4,13 @@ import Header from '../components/layout/Header';
 import Button from '../components/ui/Button';
 import { CarromGame } from '../game/CarromGame';
 import type { GameSnapshot } from '../game/types';
+import type { GameMode } from 'codacarrom-shared';
+import { modeLabel } from '../game/modes';
+import { DRILL_BY_ID, type PracticeDrill } from '../game/drills';
 
 interface GamePageProps {
+  mode: GameMode;
+  drill: PracticeDrill;
   onExit: () => void;
 }
 
@@ -16,7 +21,7 @@ const PHASE_LABEL: Record<GameSnapshot['phase'], string> = {
   finished: 'Game over',
 };
 
-export default function GamePage({ onExit }: GamePageProps) {
+export default function GamePage({ mode, drill, onExit }: GamePageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<CarromGame | null>(null);
   const [snap, setSnap] = useState<GameSnapshot | null>(null);
@@ -25,7 +30,7 @@ export default function GamePage({ onExit }: GamePageProps) {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const game = new CarromGame(canvas);
+    const game = new CarromGame(canvas, mode, drill);
     gameRef.current = game;
     // Dev-only physics debug overlay: append ?debug to the URL.
     if (new URLSearchParams(window.location.search).has('debug')) {
@@ -43,14 +48,15 @@ export default function GamePage({ onExit }: GamePageProps) {
       game.destroy();
       gameRef.current = null;
     };
-  }, []);
+  }, [mode, drill]);
 
   const canShoot = snap?.phase === 'aiming';
+  const drillComplete = snap?.drillComplete ?? false;
 
   return (
     <>
       <Header
-        title="CodaCarrom — Practice"
+        title={`CodaCarrom — ${modeLabel(mode)} Practice`}
         onReset={() => gameRef.current?.reset()}
         onHome={onExit}
       />
@@ -61,10 +67,12 @@ export default function GamePage({ onExit }: GamePageProps) {
             <div className="game-over-overlay">
               <Trophy size={40} color="#f0a830" />
               <h2>
-                {snap.winner ? `${capitalize(snap.winner)} wins!` : "It's a draw!"}
+                {snap.winner
+                  ? `${mode === 'freestyle' ? (snap.winner === 'white' ? 'Player 1' : 'Player 2') : capitalize(snap.winner)} wins!`
+                  : "It's a draw!"}
               </h2>
               <p className="final-score">
-                White {snap.whiteScore} — {snap.blackScore} Black
+                {mode === 'freestyle' ? 'Player 1' : 'White'} {snap.whiteScore} — {snap.blackScore} {mode === 'freestyle' ? 'Player 2' : 'Black'}
               </p>
               <Button onClick={() => gameRef.current?.reset()}>Play Again</Button>
             </div>
@@ -72,19 +80,35 @@ export default function GamePage({ onExit }: GamePageProps) {
         </div>
 
         <div className="game-hud">
+          <div className="mode-banner"><span>{drill === 'free-play' ? 'MODE' : 'PRACTICE DRILL'}</span><strong>
+            {drill === 'free-play' ? modeLabel(mode) : DRILL_BY_ID[drill].title}
+          </strong></div>
+          {drill !== 'free-play' && (
+            <p className="hint">
+              {drillComplete
+                ? 'Drill complete! Reset the board to try it again.'
+                : drill === 'straight-pot'
+                  ? 'Pot the lone white coin directly into the top-left pocket.'
+                  : drill === 'cushion-bank'
+                    ? 'Use a cushion rebound to guide the white coin into a corner pocket.'
+                    : 'Pocket the queen, then cover it with a white coin in the same turn.'}
+            </p>
+          )}
           <div className="score-row">
             <ScoreCard
-              label="White"
+              label={mode === 'freestyle' ? 'Player 1' : 'White'}
               dotClass="white"
               score={snap?.whiteScore ?? 0}
               pocketed={snap?.whitePocketed ?? 0}
               active={snap?.activePlayer === 'white'}
             />
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-              <Crown size={16} color={snap?.queenPocketed ? '#f0a830' : '#475569'} />
-            </div>
+            {mode !== 'disc-pool' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                <Crown size={16} color={snap?.queenPocketed ? '#f0a830' : '#475569'} />
+              </div>
+            )}
             <ScoreCard
-              label="Black"
+              label={mode === 'freestyle' ? 'Player 2' : 'Black'}
               dotClass="black"
               score={snap?.blackScore ?? 0}
               pocketed={snap?.blackPocketed ?? 0}
@@ -97,19 +121,30 @@ export default function GamePage({ onExit }: GamePageProps) {
               <span className={`phase-pill ${snap?.phase ?? ''}`}>{PHASE_LABEL[snap?.phase ?? 'aiming']}</span>
               {snap?.activePlayer && (
                 <span>
-                  Playing: <strong style={{ color: 'var(--text)' }}>{snap.activePlayer}</strong>
+                  Playing: <strong style={{ color: 'var(--text)' }}>{mode === 'freestyle' ? (snap.activePlayer === 'white' ? 'Player 1' : 'Player 2') : snap.activePlayer}</strong>
                 </span>
               )}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>POWER</span>
-              <div className="power-bar" aria-hidden="true">
-                <span style={{ width: `${Math.round((snap?.power ?? 0) * 100)}%` }} />
+              <div
+                className="power-bar"
+                role="progressbar"
+                aria-label="Shot power"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round((snap?.power ?? 0) * 100)}
+              >
+                <span className={powerLevel(snap?.power ?? 0)} style={{ width: `${Math.round((snap?.power ?? 0) * 100)}%` }} />
               </div>
+              <strong className="power-value">{Math.round((snap?.power ?? 0) * 100)}%</strong>
             </div>
           </div>
 
           <div className="controls-row">
+            <Button variant="secondary" disabled={snap?.phase === 'shooting'} onClick={() => gameRef.current?.rerack()}>
+              Rerack
+            </Button>
             <Button variant="secondary" onClick={() => gameRef.current?.reset()}>
               <RotateCcw size={16} />
               Reset Board
@@ -123,7 +158,7 @@ export default function GamePage({ onExit }: GamePageProps) {
             {snap?.phase === 'finished'
               ? 'Game over. Click Play Again to start a new match.'
               : canShoot
-              ? 'Tap your baseline to move the striker, then drag backward and release to shoot.'
+              ? 'Tap your baseline to position the striker. Drag backward to aim; drag farther to build power, then release.'
               : 'Waiting for all pieces to come to rest…'}
           </p>
         </div>
@@ -134,6 +169,10 @@ export default function GamePage({ onExit }: GamePageProps) {
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function powerLevel(power: number): string {
+  return power >= 0.8 ? 'power-high' : power >= 0.45 ? 'power-mid' : 'power-low';
 }
 
 interface ScoreCardProps {

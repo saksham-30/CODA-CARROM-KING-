@@ -3,6 +3,8 @@ import { BoardRenderer } from './rendering/BoardRenderer';
 import { StrikeController } from './controls/StrikeController';
 import { RuleEngine } from './rules/RuleEngine';
 import type { AimInfo, GameSnapshot, PhysicsDebugInfo } from './types';
+import type { GameMode } from 'codacarrom-shared';
+import type { PracticeDrill } from './drills';
 import {
   BASELINE_BOTTOM,
   BASELINE_MAX_X,
@@ -24,7 +26,7 @@ export class CarromGame {
   private physics: CarromPhysics;
   private renderer: BoardRenderer;
   private controls: StrikeController;
-  private rules = new RuleEngine();
+  private rules: RuleEngine;
 
   private rafId = 0;
   private lastTime = 0;
@@ -32,6 +34,7 @@ export class CarromGame {
   private detachControls: (() => void) | null = null;
   private listeners = new Set<StateListener>();
   private winner: 'white' | 'black' | null = null;
+  private drillComplete = false;
   /** Dev-only debug overlay; off during normal gameplay. */
   private debug = false;
   /** Physics steps consumed by the current/last shot (debug display). */
@@ -44,8 +47,13 @@ export class CarromGame {
   /** Safety cap to avoid spiral-of-death on a stalled tab. */
   private readonly MAX_STEPS_PER_FRAME = 5;
 
-  constructor(canvas: HTMLCanvasElement) {
-    this.physics = new CarromPhysics();
+  constructor(
+    canvas: HTMLCanvasElement,
+    mode: GameMode = 'classic',
+    private readonly drill: PracticeDrill = 'free-play',
+  ) {
+    this.rules = new RuleEngine(mode);
+    this.physics = new CarromPhysics(mode, drill);
     this.renderer = new BoardRenderer(canvas);
 
     this.controls = new StrikeController(
@@ -100,6 +108,18 @@ export class CarromGame {
   reset(): void {
     this.physics.reset();
     this.rules.reset();
+    this.drillComplete = false;
+    this.aim = null;
+    this.winner = null;
+    this.placeStrikerAtBaseline();
+    this.emit();
+  }
+
+  rerack(): void {
+    if (this.rules.phase === 'shooting') return;
+    this.physics.reset();
+    this.rules.rerack();
+    this.drillComplete = false;
     this.aim = null;
     this.winner = null;
     this.placeStrikerAtBaseline();
@@ -117,6 +137,7 @@ export class CarromGame {
     this.rules.phase = 'shooting';
     this.aim = null;
     this.stepsLastShot = 0;
+    this.physics.beginShot();
     this.physics.shoot(direction, power * MAX_SHOT_IMPULSE);
     this.emit();
   }
@@ -153,6 +174,7 @@ export class CarromGame {
       // produce identical outcomes regardless of frame timing.
       while (this.accumulator >= this.FIXED_STEP && steps < this.MAX_STEPS_PER_FRAME) {
         this.physics.step(this.FIXED_STEP);
+        this.renderer.addImpacts(this.physics.drainImpactEvents());
         this.accumulator -= this.FIXED_STEP;
         steps++;
         this.stepsLastShot++;
@@ -164,6 +186,7 @@ export class CarromGame {
       }
 
       if (settled) {
+        this.physics.settleRestingBodies();
         const resolution = this.rules.finalizeTurn();
         // Apply physics side-effects from the rule resolution.
         if (resolution.returnQueen) {
@@ -209,15 +232,27 @@ export class CarromGame {
           contacts: this.physics.getContacts(),
         }
       : null;
-    this.renderer.render(this.physics.getCoins(), s, this.aim, debugInfo);
+    this.renderer.render(
+      this.physics.getCoins(),
+      s,
+      this.aim,
+      debugInfo,
+      this.rules.activePlayer === 'white' ? BASELINE_BOTTOM : BASELINE_TOP,
+    );
     this.rafId = requestAnimationFrame(this.loop);
   };
 
   private checkPockets(): void {
     const pocketed = this.rules.detectPockets(this.physics.getCoins());
     for (const coin of pocketed) {
+      const banked = this.physics.didCoinHitCushion(coin);
       this.physics.pocketCoin(coin);
       this.rules.onCoinPocketed(coin);
+      if (
+        (this.drill === 'straight-pot' && coin.color === 'white') ||
+        (this.drill === 'cushion-bank' && coin.color === 'white' && banked) ||
+        (this.drill === 'queen-cover' && this.rules.queenCovered)
+      ) this.drillComplete = true;
     }
 
     const striker = this.physics.getStriker();
@@ -229,6 +264,7 @@ export class CarromGame {
 
   private getSnapshot(): GameSnapshot {
     return {
+      mode: this.rules.mode,
       phase: this.rules.phase,
       activePlayer: this.rules.activePlayer,
       whiteScore: this.rules.whiteScore,
@@ -236,6 +272,7 @@ export class CarromGame {
       whitePocketed: this.rules.whitePocketed,
       blackPocketed: this.rules.blackPocketed,
       queenPocketed: this.rules.queenPocketed,
+      drillComplete: this.drillComplete,
       power: this.aim?.power ?? null,
       winner: this.winner,
     };

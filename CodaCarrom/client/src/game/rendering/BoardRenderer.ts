@@ -1,5 +1,5 @@
 import type { Coin, Striker, AimInfo, PhysicsDebugInfo } from '../types';
-import type { Piece as SharedPiece, PieceColor, StrikerState } from 'codacarrom-shared';
+import type { ImpactEvent, Piece as SharedPiece, PieceColor, StrikerState } from 'codacarrom-shared';
 import {
   BASELINE_BOTTOM,
   BASELINE_MAX_X,
@@ -24,6 +24,7 @@ export class BoardRenderer {
   private dpr = 1;
   private cssSize = 0;
   private scale = 1;
+  private impactRings: Array<ImpactEvent & { startedAt: number }> = [];
 
   constructor(private canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
@@ -40,7 +41,15 @@ export class BoardRenderer {
     this.dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(size * this.dpr);
     this.canvas.height = Math.round(size * this.dpr);
-    this.scale = size / BOARD_SIZE;
+    // Include the raised wooden rail in the canvas bounds. The previous
+    // scale used BOARD_SIZE alone, which clipped the frame beyond the board.
+    this.scale = size / (BOARD_SIZE + FRAME_THICKNESS * 2);
+  }
+
+  addImpacts(impacts: ImpactEvent[]): void {
+    const startedAt = performance.now();
+    for (const impact of impacts) this.impactRings.push({ ...impact, startedAt });
+    if (this.impactRings.length > 24) this.impactRings.splice(0, this.impactRings.length - 24);
   }
 
   /** Convert a canvas pointer event position to logical board coordinates. */
@@ -49,8 +58,8 @@ export class BoardRenderer {
     // Board is centred inside the (possibly non-square) canvas element.
     const offsetX = (rect.width - this.cssSize) / 2;
     const offsetY = (rect.height - this.cssSize) / 2;
-    const x = (clientX - rect.left - offsetX) / this.scale;
-    const y = (clientY - rect.top - offsetY) / this.scale;
+    const x = (clientX - rect.left - offsetX) / this.scale - FRAME_THICKNESS;
+    const y = (clientY - rect.top - offsetY) / this.scale - FRAME_THICKNESS;
     return { x, y };
   }
 
@@ -60,6 +69,7 @@ export class BoardRenderer {
     striker: Striker,
     aim: AimInfo | null,
     debug: PhysicsDebugInfo | null = null,
+    activeBaselineY = BASELINE_BOTTOM,
   ): void {
     const { ctx, scale, cssSize } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -67,56 +77,85 @@ export class BoardRenderer {
 
     ctx.save();
     ctx.scale(scale, scale);
+    ctx.translate(FRAME_THICKNESS, FRAME_THICKNESS);
 
     this.drawFrame();
-    this.drawCushions();
     this.drawPlayingSurface();
+    this.drawCushions();
     this.drawCenterMarkings();
-    this.drawBaselines();
+    this.drawBaselines(activeBaselineY);
     this.drawCornerDecorations();
     this.drawPockets();
     this.drawCoins(coins);
     this.drawStriker(striker);
-    if (aim) this.drawAimGuide(aim);
+    this.drawImpactRings();
+    if (aim) {
+      this.drawAimGuide(
+        aim,
+        coins.map((coin) => ({ position: coin.body.position, pocketed: coin.pocketed })),
+      );
+    }
     if (debug) this.drawDebug(coins, striker, debug);
 
     ctx.restore();
   }
 
   /** Render from plain position data (multiplayer / server-authoritative state). */
-  renderPieces(pieces: SharedPiece[], striker: StrikerState, aim: AimInfo | null): void {
+  renderPieces(
+    pieces: SharedPiece[],
+    striker: StrikerState,
+    aim: AimInfo | null,
+    activeBaselineY = BASELINE_BOTTOM,
+  ): void {
     const { ctx, scale, cssSize } = this;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, cssSize, cssSize);
 
     ctx.save();
     ctx.scale(scale, scale);
+    ctx.translate(FRAME_THICKNESS, FRAME_THICKNESS);
 
     this.drawFrame();
-    this.drawCushions();
     this.drawPlayingSurface();
+    this.drawCushions();
     this.drawCenterMarkings();
-    this.drawBaselines();
+    this.drawBaselines(activeBaselineY);
     this.drawCornerDecorations();
     this.drawPockets();
 
     for (const piece of pieces) {
       if (piece.pocketed) continue;
-      this.drawDisc(piece.position.x, piece.position.y, COIN_RADIUS, piece.color as PieceColor);
+      this.drawDisc(piece.position.x, piece.position.y, COIN_RADIUS, piece.color as PieceColor, piece.angle);
     }
 
     if (striker.active) {
-      this.drawDisc(striker.position.x, striker.position.y, STRIKER_RADIUS, 'striker');
+      this.drawDisc(striker.position.x, striker.position.y, STRIKER_RADIUS, 'striker', striker.angle);
     }
 
-    if (aim) this.drawAimGuide(aim);
+    this.drawImpactRings();
+    if (aim) this.drawAimGuide(aim, pieces);
 
     ctx.restore();
   }
 
+  private drawImpactRings(): void {
+    const now = performance.now();
+    const duration = 170;
+    this.impactRings = this.impactRings.filter((impact) => now - impact.startedAt < duration);
+    const { ctx } = this;
+    for (const impact of this.impactRings) {
+      const progress = Math.max(0, (now - impact.startedAt) / duration);
+      const radius = 4 + progress * (8 + impact.strength * 10);
+      ctx.beginPath();
+      ctx.arc(impact.position.x, impact.position.y, radius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 244, 218, ${(1 - progress) * impact.strength * 0.6})`;
+      ctx.lineWidth = 1.5 + impact.strength;
+      ctx.stroke();
+    }
+  }
+
   /**
-   * Outer wooden frame. Built in layers: a dark wood base, a lighter
-   * highlight bevel, and a fine inner hairline to give the frame depth.
+   * Black lacquered frame inspired by traditional tournament boards.
    */
   private drawFrame(): void {
     const { ctx } = this;
@@ -131,24 +170,26 @@ export class BoardRenderer {
     ctx.shadowBlur = 26;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = 8;
-    ctx.fillStyle = '#3a2612';
+    ctx.fillStyle = '#050505';
     ctx.fillRect(outer, outer, size, size);
     ctx.restore();
 
-    // Base frame wood — vertical gradient for a natural top-lit look.
+    // Black enamel with a restrained satin highlight along the top edge.
     const base = ctx.createLinearGradient(0, outer, 0, inner);
-    base.addColorStop(0, '#7a4f28');
-    base.addColorStop(0.5, '#5c3a1e');
-    base.addColorStop(1, '#4a2e16');
+    base.addColorStop(0, '#292929');
+    base.addColorStop(0.08, '#111111');
+    base.addColorStop(0.52, '#050505');
+    base.addColorStop(0.94, '#171717');
+    base.addColorStop(1, '#030303');
     ctx.fillStyle = base;
     ctx.fillRect(outer, outer, size, size);
 
-    // Wood grain streaks on the frame.
+    // Fine satin grain keeps the black rail from reading as a flat border.
     ctx.save();
     ctx.beginPath();
     ctx.rect(outer, outer, size, size);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.035)';
     ctx.lineWidth = 1;
     for (let y = outer; y < inner; y += 5) {
       ctx.beginPath();
@@ -167,15 +208,49 @@ export class BoardRenderer {
     ctx.lineWidth = 3;
     ctx.strokeRect(outer + 1.5, outer + 1.5, size - 3, size - 3);
 
-    // Inner bevel highlight (top-left light).
-    ctx.strokeStyle = 'rgba(255,210,160,0.22)';
+    // Slim silver edge line, as on a quality lacquered tournament board.
+    ctx.strokeStyle = 'rgba(235,225,205,0.28)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(outer + 4, outer + 4, size - 8, size - 8);
+    ctx.strokeRect(outer + 5, outer + 5, size - 10, size - 10);
+
+    // Recessed inner lip separating the black frame from the playing face.
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(-2, -2, BOARD_SIZE + 4, BOARD_SIZE + 4);
+    ctx.strokeStyle = 'rgba(235,225,205,0.22)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-7, -7, BOARD_SIZE + 14, BOARD_SIZE + 14);
+
+    // Small dark metal corner fasteners.
+    for (const x of [outer + 18, inner - 18]) {
+      for (const y of [outer + 18, inner - 18]) {
+        const screw = ctx.createRadialGradient(x - 1.5, y - 1.5, 0.5, x, y, 5);
+        screw.addColorStop(0, '#777777');
+        screw.addColorStop(0.55, '#303030');
+        screw.addColorStop(1, '#080808');
+        ctx.fillStyle = screw;
+        ctx.beginPath();
+        ctx.arc(x, y, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x - 2, y);
+        ctx.lineTo(x + 2, y);
+        ctx.stroke();
+      }
+    }
 
     // Fine inner hairline separating frame from cushions.
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     ctx.lineWidth = 1;
     ctx.strokeRect(-0.5, -0.5, BOARD_SIZE + 1, BOARD_SIZE + 1);
+
+    ctx.fillStyle = 'rgba(245,241,231,0.72)';
+    ctx.font = '600 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CODA  •  CARROM', BOARD_SIZE / 2, -FRAME_THICKNESS / 2);
   }
 
   /**
@@ -191,15 +266,16 @@ export class BoardRenderer {
     // the pocket openings (mirrors the physics wall gaps).
     const inset = POCKET_RADIUS + 6;
     const stripColor = ctx.createLinearGradient(0, 0, 0, c);
-    stripColor.addColorStop(0, '#f3ead4');
-    stripColor.addColorStop(1, '#d9c9a3');
+    stripColor.addColorStop(0, '#693e24');
+    stripColor.addColorStop(0.25, '#3d2418');
+    stripColor.addColorStop(1, '#24150f');
 
     const drawStrip = (x: number, y: number, w: number, h: number) => {
       ctx.fillStyle = stripColor;
       ctx.fillRect(x, y, w, h);
       // Top highlight.
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(x, y, w, 1.5);
+      ctx.fillStyle = 'rgba(242,190,130,0.22)';
+      ctx.fillRect(x, y, w, 1);
       // Bottom shadow.
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.fillRect(x, y + h - 1.5, w, 1.5);
@@ -212,13 +288,14 @@ export class BoardRenderer {
 
     // Left and right cushions use a vertical gradient.
     const vStrip = ctx.createLinearGradient(0, 0, c, 0);
-    vStrip.addColorStop(0, '#f3ead4');
-    vStrip.addColorStop(1, '#d9c9a3');
+    vStrip.addColorStop(0, '#693e24');
+    vStrip.addColorStop(0.25, '#3d2418');
+    vStrip.addColorStop(1, '#24150f');
     const drawVStrip = (x: number, y: number, w: number, h: number) => {
       ctx.fillStyle = vStrip;
       ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.fillRect(x, y, 1.5, h);
+      ctx.fillStyle = 'rgba(242,190,130,0.22)';
+      ctx.fillRect(x, y, 1, h);
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.fillRect(x + w - 1.5, y, 1.5, h);
     };
@@ -235,14 +312,15 @@ export class BoardRenderer {
     const w = BOARD_SIZE - c * 2;
     const h = BOARD_SIZE - c * 2;
 
-    // Warm walnut radial gradient, brighter at centre for a polished sheen.
+    // Warm sand coloured board face, matching the traditional tournament
+    // boards in the reference.
     const grad = ctx.createRadialGradient(
       BOARD_SIZE / 2, BOARD_SIZE / 2, 40,
       BOARD_SIZE / 2, BOARD_SIZE / 2, BOARD_SIZE * 0.75,
     );
-    grad.addColorStop(0, '#e8bc7e');
-    grad.addColorStop(0.55, '#cf9a58');
-    grad.addColorStop(1, '#a67234');
+    grad.addColorStop(0, '#ffedc6');
+    grad.addColorStop(0.55, '#f2dba8');
+    grad.addColorStop(1, '#dfc18a');
     ctx.fillStyle = grad;
     ctx.fillRect(x0, y0, w, h);
 
@@ -251,9 +329,9 @@ export class BoardRenderer {
     ctx.beginPath();
     ctx.rect(x0, y0, w, h);
     ctx.clip();
-    ctx.strokeStyle = 'rgba(90, 55, 20, 0.05)';
-    ctx.lineWidth = 1;
-    for (let y = y0; y < y0 + h; y += 7) {
+    ctx.strokeStyle = 'rgba(116, 76, 35, 0.045)';
+    ctx.lineWidth = 0.8;
+    for (let y = y0; y < y0 + h; y += 9) {
       ctx.beginPath();
       ctx.moveTo(x0, y);
       ctx.bezierCurveTo(
@@ -264,8 +342,8 @@ export class BoardRenderer {
       ctx.stroke();
     }
     // Faint diagonal grain to break up the horizontals.
-    ctx.strokeStyle = 'rgba(90, 55, 20, 0.025)';
-    for (let i = -h; i < w; i += 14) {
+    ctx.strokeStyle = 'rgba(116, 76, 35, 0.018)';
+    for (let i = -h; i < w; i += 22) {
       ctx.beginPath();
       ctx.moveTo(x0 + i, y0);
       ctx.lineTo(x0 + i + h, y0 + h);
@@ -279,7 +357,7 @@ export class BoardRenderer {
       BOARD_SIZE / 2, BOARD_SIZE / 2, BOARD_SIZE * 0.72,
     );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(60, 30, 5, 0.22)');
+    vig.addColorStop(1, 'rgba(60, 30, 5, 0.13)');
     ctx.fillStyle = vig;
     ctx.fillRect(x0, y0, w, h);
   }
@@ -343,65 +421,169 @@ export class BoardRenderer {
    * Baselines drawn as two parallel lines with circular end caps,
    * matching a real carrom board's striker lines.
    */
-  private drawBaselines(): void {
+  private drawBaselines(activeBaselineY: number): void {
     const { ctx } = this;
-    ctx.strokeStyle = 'rgba(50, 28, 8, 0.6)';
-    ctx.lineWidth = 1.6;
-
     const gap = 7; // gap between the two parallel lines
-    const endR = 10;
+    const endR = 11;
+    const markerR = 8.5;
+    const min = BASELINE_MIN_X;
+    const max = BASELINE_MAX_X;
 
     for (const y of [BASELINE_TOP, BASELINE_BOTTOM]) {
-      // Two parallel lines.
+      const active = y === activeBaselineY;
+      ctx.strokeStyle = active ? 'rgba(156, 78, 18, 0.88)' : 'rgba(50, 28, 8, 0.6)';
+      ctx.lineWidth = active ? 2.2 : 1.6;
+      // Striker baselines run parallel to each short side of the board.
       for (const off of [-gap / 2, gap / 2]) {
         ctx.beginPath();
-        ctx.moveTo(BASELINE_MIN_X, y + off);
-        ctx.lineTo(BASELINE_MAX_X, y + off);
+        ctx.moveTo(min, y + off);
+        ctx.lineTo(max, y + off);
         ctx.stroke();
       }
-      // End circles.
-      for (const x of [BASELINE_MIN_X, BASELINE_MAX_X]) {
+      for (const x of [min, max]) this.drawBaselineMarker(x, y, markerR, endR, active);
+    }
+
+    // Side baselines are visible board markings, but muted and dashed so
+    // players can see that only the two horizontal baselines are active.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(73, 59, 39, 0.34)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 6]);
+    for (const x of [BASELINE_TOP, BASELINE_BOTTOM]) {
+      for (const off of [-gap / 2, gap / 2]) {
         ctx.beginPath();
-        ctx.arc(x, y, endR, 0, Math.PI * 2);
+        ctx.moveTo(x + off, min);
+        ctx.lineTo(x + off, max);
         ctx.stroke();
+      }
+      for (const y of [min, max]) this.drawInactiveBaselineMarker(x, y);
+    }
+    ctx.restore();
+
+    // The defining square marking around the central play area.
+    const inset = BOARD_SIZE * 0.2;
+    const span = BOARD_SIZE - inset * 2;
+    ctx.strokeStyle = 'rgba(91, 40, 31, 0.82)';
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(inset, inset, span, span);
+
+    // Lacquered red station dots at the four square corners.
+    for (const x of [inset, BOARD_SIZE - inset]) {
+      for (const y of [inset, BOARD_SIZE - inset]) {
+        this.drawRedMarker(x, y, 11);
       }
     }
   }
 
+  private drawBaselineMarker(
+    x: number,
+    y: number,
+    markerRadius: number,
+    trackRadius: number,
+    active: boolean,
+  ): void {
+    const { ctx } = this;
+    ctx.fillStyle = active ? '#c94d28' : '#a62420';
+    ctx.beginPath();
+    ctx.arc(x, y, markerRadius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(78,22,18,0.82)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.strokeStyle = active ? 'rgba(190, 93, 30, 0.85)' : 'rgba(50, 28, 8, 0.72)';
+    ctx.lineWidth = active ? 2 : 1.6;
+    ctx.beginPath();
+    ctx.arc(x, y, trackRadius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  private drawInactiveBaselineMarker(x: number, y: number): void {
+    const { ctx } = this;
+    ctx.fillStyle = 'rgba(103, 79, 48, 0.32)';
+    ctx.beginPath();
+    ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(73, 59, 39, 0.38)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, 8.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   /**
-   * Centre markings: a small solid red dot for the queen's spot, an
-   * inner ring, and an outer ring. Plus four diagonal arrow lines
-   * pointing from near each corner toward the centre.
+   * A compass rose with an alternating red and ink-black eight-point star.
    */
   private drawCenterMarkings(): void {
     const { ctx } = this;
     const cx = BOARD_SIZE / 2;
     const cy = BOARD_SIZE / 2;
-    const mark = 'rgba(50, 28, 8, 0.5)';
+    const outerR = COIN_RADIUS * 6.3;
+    const innerR = COIN_RADIUS * 3.7;
+    const mark = 'rgba(72, 34, 29, 0.9)';
 
-    // Outer circle.
     ctx.strokeStyle = mark;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(cx, cy, COIN_RADIUS * 4.2, 0, Math.PI * 2);
+    ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Inner circle.
+    // Alternating long and short points make the central compass star.
     ctx.beginPath();
-    ctx.arc(cx, cy, COIN_RADIUS * 2.1, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Red queen's spot (small filled circle at dead centre).
-    ctx.fillStyle = '#b91c1c';
-    ctx.beginPath();
-    ctx.arc(cx, cy, COIN_RADIUS * 0.45, 0, Math.PI * 2);
+    for (let i = 0; i < 16; i++) {
+      const angle = -Math.PI / 2 + (i * Math.PI) / 8;
+      const radius = i % 2 === 0 ? outerR : innerR;
+      const x = cx + Math.cos(angle) * radius;
+      const y = cy + Math.sin(angle) * radius;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(162, 41, 33, 0.16)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(127,16,16,0.6)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = mark;
+    ctx.lineWidth = 1.4;
     ctx.stroke();
 
-    // Four diagonal arrows from near the corners toward the centre.
+    for (let i = 0; i < 8; i++) {
+      const angle = -Math.PI / 2 + (i * Math.PI) / 4;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(156, 37, 31, 0.9)' : mark;
+      ctx.lineWidth = i % 2 === 0 ? 2 : 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(angle) * innerR * 0.18, cy + Math.sin(angle) * innerR * 0.18);
+      ctx.lineTo(cx + Math.cos(angle) * outerR, cy + Math.sin(angle) * outerR);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = '#a62420';
+    ctx.beginPath();
+    ctx.arc(cx, cy, COIN_RADIUS * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = mark;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Four gently curled movement arrows in the open quadrants.
     this.drawCornerArrows();
+  }
+
+  private drawRedMarker(x: number, y: number, radius: number): void {
+    const { ctx } = this;
+    const marker = ctx.createRadialGradient(x - radius * 0.28, y - radius * 0.32, 1, x, y, radius);
+    marker.addColorStop(0, '#d45a47');
+    marker.addColorStop(0.55, '#a62420');
+    marker.addColorStop(1, '#671915');
+    ctx.fillStyle = marker;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60, 21, 16, 0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   }
 
   /** Draws the four decorative arrow lines pointing at the centre. */
@@ -410,9 +592,9 @@ export class BoardRenderer {
     const c = CUSHION_THICKNESS;
     const cx = BOARD_SIZE / 2;
     const cy = BOARD_SIZE / 2;
-    // Arrows start near the inner corner of the cushion area.
-    const start = c + 30;
-    const end = c + 110;
+    // Curling arrows from each corner zone toward the centre of the board.
+    const start = c + 62;
+    const reach = c + 130;
 
     ctx.strokeStyle = 'rgba(50, 28, 8, 0.45)';
     ctx.lineWidth = 1.6;
@@ -426,24 +608,27 @@ export class BoardRenderer {
     ];
 
     for (const corner of corners) {
-      const dx = (cx - corner.sx);
-      const dy = (cy - corner.sy);
+      const dx = cx - corner.sx;
+      const dy = cy - corner.sy;
       const len = Math.hypot(dx, dy);
       const ux = dx / len;
       const uy = dy / len;
       const x1 = corner.sx;
       const y1 = corner.sy;
-      const x2 = corner.sx + ux * (end - start);
-      const y2 = corner.sy + uy * (end - start);
+      const x2 = x1 + ux * (reach - start);
+      const y2 = y1 + uy * (reach - start);
+      const bend = (corner.dir === 1 ? 1 : -1) * 25;
+      const controlX = (x1 + x2) / 2 - uy * bend;
+      const controlY = (y1 + y2) / 2 + ux * bend;
 
       ctx.beginPath();
       ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
+      ctx.quadraticCurveTo(controlX, controlY, x2, y2);
       ctx.stroke();
 
       // Arrowhead.
       const ah = 8;
-      const ang = Math.atan2(uy, ux);
+      const ang = Math.atan2(y2 - controlY, x2 - controlX);
       ctx.beginPath();
       ctx.moveTo(x2, y2);
       ctx.lineTo(x2 - ah * Math.cos(ang - Math.PI / 6), y2 - ah * Math.sin(ang - Math.PI / 6));
@@ -470,17 +655,23 @@ export class BoardRenderer {
   private drawCoins(coins: Coin[]): void {
     for (const coin of coins) {
       if (coin.pocketed) continue;
-      this.drawDisc(coin.body.position.x, coin.body.position.y, COIN_RADIUS, coin.color);
+      this.drawDisc(coin.body.position.x, coin.body.position.y, COIN_RADIUS, coin.color, coin.body.angle);
     }
   }
 
   private drawStriker(striker: Striker): void {
     if (!striker.active) return;
     const { x, y } = striker.body.position;
-    this.drawDisc(x, y, STRIKER_RADIUS, 'striker');
+    this.drawDisc(x, y, STRIKER_RADIUS, 'striker', striker.body.angle);
   }
 
-  private drawDisc(x: number, y: number, r: number, kind: 'white' | 'black' | 'red' | 'striker'): void {
+  private drawDisc(
+    x: number,
+    y: number,
+    r: number,
+    kind: 'white' | 'black' | 'red' | 'striker',
+    angle = 0,
+  ): void {
     const { ctx } = this;
     const colors: Record<typeof kind, { fill: string; edge: string }> = {
       white: { fill: '#f5efe0', edge: '#b8a878' },
@@ -501,9 +692,14 @@ export class BoardRenderer {
     bodyGrad.addColorStop(0, this.lighten(c.fill, 0.18));
     bodyGrad.addColorStop(1, c.fill);
     ctx.fillStyle = bodyGrad;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.32)';
+    ctx.shadowBlur = Math.max(2, r * 0.18);
+    ctx.shadowOffsetY = Math.max(1, r * 0.08);
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
     // Edge ring.
     ctx.strokeStyle = c.edge;
@@ -516,6 +712,27 @@ export class BoardRenderer {
     ctx.beginPath();
     ctx.arc(x, y, r * 0.6, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Fine upper bevel and a shallow rotating groove give each flat disc
+    // thickness and make real angular motion visible without a texture map.
+    ctx.strokeStyle = kind === 'black' ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.48)';
+    ctx.lineWidth = Math.max(0.8, r * 0.055);
+    ctx.beginPath();
+    ctx.arc(x, y, r - 1.5, -2.55, -0.55);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.strokeStyle = kind === 'black' ? 'rgba(255,255,255,0.17)' : 'rgba(65,38,18,0.2)';
+    ctx.lineWidth = Math.max(0.7, r * 0.045);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.42, -1.05, 0.95);
+    ctx.stroke();
+    ctx.fillStyle = kind === 'black' ? 'rgba(255,255,255,0.24)' : 'rgba(75,43,22,0.22)';
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(0.8, r * 0.075), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   /** Lighten a hex color by mixing with white (amount 0..1). */
@@ -532,23 +749,72 @@ export class BoardRenderer {
     return `rgb(${r},${g},${b})`;
   }
 
-  private drawAimGuide(aim: AimInfo): void {
+  private drawAimGuide(
+    aim: AimInfo,
+    targets: Array<{ position: { x: number; y: number }; pocketed?: boolean }>,
+  ): void {
     const { ctx } = this;
     const { strikerPos, direction, power } = aim;
+    const edgeDistance = this.distanceToBoardEdge(strikerPos, direction);
+    const combinedRadius = STRIKER_RADIUS + COIN_RADIUS;
+    let firstHit: { target: { position: { x: number; y: number } }; distance: number } | null = null;
 
-    // Dashed aim line from the striker in the shot direction.
-    const len = 80 + power * 160;
-    const endX = strikerPos.x + direction.x * len;
-    const endY = strikerPos.y + direction.y * len;
+    for (const target of targets) {
+      if (target.pocketed) continue;
+      const ox = target.position.x - strikerPos.x;
+      const oy = target.position.y - strikerPos.y;
+      const along = ox * direction.x + oy * direction.y;
+      if (along <= 0) continue;
+      const perpendicularSq = ox * ox + oy * oy - along * along;
+      const radiusSq = combinedRadius * combinedRadius;
+      if (perpendicularSq > radiusSq) continue;
+      const distance = along - Math.sqrt(radiusSq - perpendicularSq);
+      if (distance >= 0 && distance < edgeDistance && (!firstHit || distance < firstHit.distance)) {
+        firstHit = { target, distance };
+      }
+    }
+
+    const lineLength = firstHit?.distance ?? edgeDistance;
+    const endX = strikerPos.x + direction.x * lineLength;
+    const endY = strikerPos.y + direction.y * lineLength;
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = firstHit ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = firstHit ? 2.4 : 1.8;
     ctx.setLineDash([8, 6]);
     ctx.beginPath();
     ctx.moveTo(strikerPos.x, strikerPos.y);
     ctx.lineTo(endX, endY);
     ctx.stroke();
+
+    if (firstHit) {
+      const hitCenterX = endX;
+      const hitCenterY = endY;
+      const nx = firstHit.target.position.x - hitCenterX;
+      const ny = firstHit.target.position.y - hitCenterY;
+      const normalLength = Math.hypot(nx, ny) || 1;
+      const outX = nx / normalLength;
+      const outY = ny / normalLength;
+      const pathStart = {
+        x: firstHit.target.position.x + outX * (COIN_RADIUS + 2),
+        y: firstHit.target.position.y + outY * (COIN_RADIUS + 2),
+      };
+
+      ctx.setLineDash([4, 7]);
+      ctx.strokeStyle = `rgba(245, 168, 48, ${0.46 + power * 0.34})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(pathStart.x, pathStart.y);
+      ctx.lineTo(pathStart.x + outX * 145, pathStart.y + outY * 145);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(245, 168, 48, 0.78)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(firstHit.target.position.x, firstHit.target.position.y, COIN_RADIUS + 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
 
     // Power arc around the striker.
@@ -558,6 +824,18 @@ export class BoardRenderer {
     ctx.beginPath();
     ctx.arc(strikerPos.x, strikerPos.y, arcRadius, -Math.PI / 2, -Math.PI / 2 + power * Math.PI * 2);
     ctx.stroke();
+  }
+
+  private distanceToBoardEdge(
+    origin: { x: number; y: number },
+    direction: { x: number; y: number },
+  ): number {
+    const distances: number[] = [];
+    if (direction.x > 0) distances.push((BOARD_SIZE - origin.x) / direction.x);
+    else if (direction.x < 0) distances.push(-origin.x / direction.x);
+    if (direction.y > 0) distances.push((BOARD_SIZE - origin.y) / direction.y);
+    else if (direction.y < 0) distances.push(-origin.y / direction.y);
+    return Math.max(0, Math.min(...distances.filter((distance) => distance >= 0)));
   }
 
   /**

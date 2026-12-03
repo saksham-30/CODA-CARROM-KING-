@@ -1,4 +1,6 @@
 import Matter from 'matter-js';
+import type { GameMode, ImpactEvent } from 'codacarrom-shared';
+import type { PracticeDrill } from '../drills';
 import type { Coin, Striker } from '../types';
 import {
   BASELINE_BOTTOM,
@@ -41,8 +43,13 @@ export class CarromPhysics {
   private walls: Matter.Body[] = [];
   /** Pocket sensor bodies — coins overlapping these are pocketed. */
   private pockets: Matter.Body[] = [];
+  private impactEvents: ImpactEvent[] = [];
+  private cushionHitCoins = new Set<Matter.Body>();
 
-  constructor() {
+  constructor(
+    private mode: GameMode = 'classic',
+    private drill: PracticeDrill = 'free-play',
+  ) {
     this.engine = Engine.create({
       gravity: { x: 0, y: 0, scale: 0 },
       // Sleeping lets resting bodies freeze, eliminating contact jitter.
@@ -54,11 +61,27 @@ export class CarromPhysics {
     this.buildStaticGeometry();
     this.createCoins();
     this.createStriker();
+    this.attachCollisionFeedback();
   }
 
   /** Advance the simulation by one fixed step. */
   step(deltaMs: number): void {
+    this.impactEvents = [];
     Engine.update(this.engine, deltaMs);
+  }
+
+  drainImpactEvents(): ImpactEvent[] {
+    const impacts = this.impactEvents;
+    this.impactEvents = [];
+    return impacts;
+  }
+
+  beginShot(): void {
+    this.cushionHitCoins.clear();
+  }
+
+  didCoinHitCushion(coin: Coin): boolean {
+    return this.cushionHitCoins.has(coin.body);
   }
 
   getCoins(): Coin[] {
@@ -172,6 +195,21 @@ export class CarromPhysics {
     return true;
   }
 
+  /** Remove tiny residual motion once a shot has physically settled. */
+  settleRestingBodies(): void {
+    for (const coin of this.coins) {
+      if (coin.pocketed || this.bodySpeed(coin.body) > REST_SPEED) continue;
+      Body.setVelocity(coin.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(coin.body, 0);
+      Sleeping.set(coin.body, true);
+    }
+    if (this.striker.active && this.bodySpeed(this.striker.body) <= REST_SPEED) {
+      Body.setVelocity(this.striker.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(this.striker.body, 0);
+      Sleeping.set(this.striker.body, true);
+    }
+  }
+
   /** Mark a coin as pocketed and remove it from the active simulation. */
   pocketCoin(coin: Coin): void {
     coin.pocketed = true;
@@ -242,6 +280,7 @@ export class CarromPhysics {
       World.remove(this.world, coin.body);
     }
     this.coins = [];
+    this.cushionHitCoins.clear();
 
     World.remove(this.world, this.striker.body);
 
@@ -251,6 +290,34 @@ export class CarromPhysics {
 
     this.createCoins();
     this.createStriker();
+  }
+
+  private attachCollisionFeedback(): void {
+    Events.on(this.engine, 'collisionStart', ({ pairs }) => {
+      for (const pair of pairs) {
+        if (pair.bodyA.isSensor || pair.bodyB.isSensor) continue;
+        const coinBody = pair.bodyA.label === 'coin'
+          ? pair.bodyA
+          : pair.bodyB.label === 'coin'
+            ? pair.bodyB
+            : null;
+        const otherBody = coinBody === pair.bodyA ? pair.bodyB : pair.bodyA;
+        if (coinBody && otherBody.label === 'cushion') this.cushionHitCoins.add(coinBody);
+        const relativeSpeed = Math.hypot(
+          pair.bodyA.velocity.x - pair.bodyB.velocity.x,
+          pair.bodyA.velocity.y - pair.bodyB.velocity.y,
+        );
+        if (relativeSpeed < 1.5) continue;
+        const point = pair.collision.supports[0] ?? {
+          x: (pair.bodyA.position.x + pair.bodyB.position.x) / 2,
+          y: (pair.bodyA.position.y + pair.bodyB.position.y) / 2,
+        };
+        this.impactEvents.push({
+          position: { x: point.x, y: point.y },
+          strength: Math.min(1, relativeSpeed / 14),
+        });
+      }
+    });
   }
 
   onAfterUpdate(cb: () => void): () => void {
@@ -287,10 +354,10 @@ export class CarromPhysics {
     const wallLength = BOARD_SIZE - wallEndInset * 2;
 
     this.walls = [
-      Bodies.rectangle(BOARD_SIZE / 2, -t / 2, wallLength, t, wallCommon),
-      Bodies.rectangle(BOARD_SIZE + t / 2, BOARD_SIZE / 2, t, wallLength, wallCommon),
-      Bodies.rectangle(BOARD_SIZE / 2, BOARD_SIZE + t / 2, wallLength, t, wallCommon),
-      Bodies.rectangle(-t / 2, BOARD_SIZE / 2, t, wallLength, wallCommon),
+      Bodies.rectangle(BOARD_SIZE / 2, -t / 2, wallLength, t, { ...wallCommon, label: 'cushion' }),
+      Bodies.rectangle(BOARD_SIZE + t / 2, BOARD_SIZE / 2, t, wallLength, { ...wallCommon, label: 'cushion' }),
+      Bodies.rectangle(BOARD_SIZE / 2, BOARD_SIZE + t / 2, wallLength, t, { ...wallCommon, label: 'cushion' }),
+      Bodies.rectangle(-t / 2, BOARD_SIZE / 2, t, wallLength, { ...wallCommon, label: 'cushion' }),
     ];
     World.add(this.world, this.walls);
 
@@ -312,12 +379,28 @@ export class CarromPhysics {
     const cx = BOARD_SIZE / 2;
     const cy = BOARD_SIZE / 2;
     const r = COIN_RADIUS;
+    if (this.drill === 'straight-pot') {
+      this.coins.push(this.makeCoin('white', 300, 540));
+      return;
+    }
+    if (this.drill === 'cushion-bank') {
+      this.coins.push(this.makeCoin('white', 650, 260));
+      return;
+    }
+    if (this.drill === 'queen-cover' && this.mode === 'classic') {
+      this.coins.push(this.makeCoin('red', cx, cy));
+      this.coins.push(this.makeCoin('white', cx - r * 2.1, cy + r * 2.1));
+      this.coins.push(this.makeCoin('black', cx + r * 2.1, cy + r * 2.1));
+      return;
+    }
     // Spacing slightly above 2r so neighbors never overlap, eliminating
     // solver jitter on spawn while keeping a tight, realistic pack.
-    const gap = r * 2.12;
+    const gap = r * 2.1;
 
     // Queen in the centre.
-    this.coins.push(this.makeCoin('red', cx, cy));
+    if (this.mode !== 'disc-pool') {
+      this.coins.push(this.makeCoin('red', cx, cy));
+    }
 
     // Inner ring of 6 (alternating white/black).
     for (let i = 0; i < 6; i++) {

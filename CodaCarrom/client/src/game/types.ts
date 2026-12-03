@@ -1,4 +1,5 @@
 import type { Body } from 'matter-js';
+import type { GameMode } from 'codacarrom-shared';
 
 /** Colors of carrom pieces. */
 export type CoinColor = 'white' | 'black' | 'red';
@@ -27,6 +28,7 @@ export interface Striker {
 
 /** A snapshot of game state the UI can render reactively. */
 export interface GameSnapshot {
+  mode: GameMode;
   phase: GamePhase;
   activePlayer: ActivePlayer;
   whiteScore: number;
@@ -34,6 +36,7 @@ export interface GameSnapshot {
   whitePocketed: number;
   blackPocketed: number;
   queenPocketed: boolean;
+  drillComplete: boolean;
   /** Power in [0, 1] while aiming, null otherwise. */
   power: number | null;
   /** Winning player once the game is finished, null otherwise. */
