@@ -29,7 +29,7 @@ export const STRIKER = {
   /** Density used for Matter body creation (g/unit^2 equivalent). */
   density: 0.003,
   /** Maximum velocity applied to the striker on a full-power shot. */
-  maxSpeed: 40,
+  maxSpeed: 50,
 } as const;
 
 export const PIECE = {
