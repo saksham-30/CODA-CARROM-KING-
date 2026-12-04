@@ -140,16 +140,33 @@ export class BoardRenderer {
 
   private drawImpactRings(): void {
     const now = performance.now();
-    const duration = 170;
+    const duration = 128;
     this.impactRings = this.impactRings.filter((impact) => now - impact.startedAt < duration);
     const { ctx } = this;
     for (const impact of this.impactRings) {
       const progress = Math.max(0, (now - impact.startedAt) / duration);
-      const radius = 4 + progress * (8 + impact.strength * 10);
+      const radius = 3 + progress * (10 + impact.strength * 12);
+      const alpha = (1 - progress) * impact.strength;
+
+      // A brief contact flash makes the collision point easy to read.
+      const flash = Math.max(0, 1 - progress * 4);
+      if (flash > 0) {
+        ctx.beginPath();
+        ctx.arc(impact.position.x, impact.position.y, 2 + impact.strength * 2, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 244, 218, ${flash * impact.strength * 0.36})`;
+        ctx.fill();
+      }
+
       ctx.beginPath();
       ctx.arc(impact.position.x, impact.position.y, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = `rgba(255, 244, 218, ${(1 - progress) * impact.strength * 0.6})`;
-      ctx.lineWidth = 1.5 + impact.strength;
+      ctx.strokeStyle = `rgba(255, 226, 168, ${alpha * 0.78})`;
+      ctx.lineWidth = 1.4 + impact.strength * 1.25;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(impact.position.x, impact.position.y, radius * 0.58, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(255, 248, 228, ${alpha * 0.38})`;
+      ctx.lineWidth = 1;
       ctx.stroke();
     }
   }

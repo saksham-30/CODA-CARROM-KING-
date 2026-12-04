@@ -63,19 +63,24 @@ export const PHYSICS = {
   sleepThreshold: 24,
 
   /** See the restitution model comment above. */
-  coinRestitution: 0.68,
-  strikerRestitution: 0.72,
-  cushionRestitution: 0.5,
+  coinRestitution: 0.56,
+  strikerRestitution: 0.68,
+  cushionRestitution: 0.62,
 
   /** Contact friction (affects collision energy loss, not free sliding). */
-  coinFriction: 0.05,
-  cushionFriction: 0.02,
+  coinFriction: 0.12,
+  cushionFriction: 0.16,
   /** General damping for static geometry; moving pieces use tuned values below. */
   frictionAir: 0.05,
   /** Surface drag for coins: shortens the glide after each impact. */
   coinFrictionAir: 0.075,
   /** Keep the striker responsive on approach, then let it settle promptly. */
   strikerFrictionAir: 0.055,
+
+  /** Relative impact speed below which no feedback cue is emitted. */
+  impactMinSpeed: 1,
+  /** Relative speed that maps to a full-strength impact cue. */
+  impactStrengthSpeed: 16,
 
   /** Speed below which a piece is considered stopped. */
   restSpeed: 0.18,

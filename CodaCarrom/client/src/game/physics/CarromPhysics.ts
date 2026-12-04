@@ -13,6 +13,8 @@ import {
   COIN_RESTITUTION,
   COIN_RADIUS,
   FRICTION_AIR,
+  IMPACT_MIN_SPEED,
+  IMPACT_STRENGTH_SPEED,
   POCKET_RADIUS,
   POCKETS,
   POSITION_ITERATIONS,
@@ -309,14 +311,14 @@ export class CarromPhysics {
           pair.bodyA.velocity.x - pair.bodyB.velocity.x,
           pair.bodyA.velocity.y - pair.bodyB.velocity.y,
         );
-        if (relativeSpeed < 1.5) continue;
+        if (relativeSpeed < IMPACT_MIN_SPEED) continue;
         const point = pair.collision.supports[0] ?? {
           x: (pair.bodyA.position.x + pair.bodyB.position.x) / 2,
           y: (pair.bodyA.position.y + pair.bodyB.position.y) / 2,
         };
         this.impactEvents.push({
           position: { x: point.x, y: point.y },
-          strength: Math.min(1, relativeSpeed / 14),
+          strength: Math.min(1, relativeSpeed / IMPACT_STRENGTH_SPEED),
         });
       }
     });

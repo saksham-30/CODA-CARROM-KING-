@@ -85,14 +85,14 @@ export class GameEngine {
           pair.bodyA.velocity.x - pair.bodyB.velocity.x,
           pair.bodyA.velocity.y - pair.bodyB.velocity.y,
         );
-        if (relativeSpeed < 1.5) continue;
+        if (relativeSpeed < PHYSICS.impactMinSpeed) continue;
         const point = pair.collision.supports[0] ?? {
           x: (pair.bodyA.position.x + pair.bodyB.position.x) / 2,
           y: (pair.bodyA.position.y + pair.bodyB.position.y) / 2,
         };
         this.impactEvents?.push({
           position: { x: point.x, y: point.y },
-          strength: Math.min(1, relativeSpeed / 14),
+          strength: Math.min(1, relativeSpeed / PHYSICS.impactStrengthSpeed),
         });
       }
     });

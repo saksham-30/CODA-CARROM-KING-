@@ -53,7 +53,8 @@ class GameSoundEffects {
     if (now - this.lastImpactAt < IMPACT_INTERVAL_MS) return;
     this.lastImpactAt = now;
     const force = this.clamp(strength);
-    this.tone(520 + force * 210, 175 + force * 60, 0.045 + force * 0.022, 0.025 + force * 0.035, 'triangle');
+    this.tone(610 + force * 190, 190 + force * 70, 0.04 + force * 0.02, 0.026 + force * 0.038, 'triangle');
+    this.noise(0.009 + force * 0.008, 0.012 + force * 0.022, 3100);
   }
 
   pocket(): void {

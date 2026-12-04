@@ -79,6 +79,8 @@ export const FRICTION_AIR = PHYSICS.frictionAir;
 export const COIN_FRICTION_AIR = PHYSICS.coinFrictionAir;
 /** Per-step damping applied to the striker. */
 export const STRIKER_FRICTION_AIR = PHYSICS.strikerFrictionAir;
+export const IMPACT_MIN_SPEED = PHYSICS.impactMinSpeed;
+export const IMPACT_STRENGTH_SPEED = PHYSICS.impactStrengthSpeed;
 
 /** Density of coins and striker. Striker is heavier so it transfers
  *  momentum well without being launched by lighter coins. */
