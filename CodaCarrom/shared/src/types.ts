@@ -24,6 +24,8 @@ export interface Piece {
   id: string;
   color: PieceColor;
   position: Vec2;
+  /** Matter velocity in board units per 1/60-second base step. */
+  velocity?: Vec2;
   /** Whether the piece has been pocketed and removed from the board. */
   pocketed: boolean;
   /** Rotation in radians for the shallow engraved face detail. */
@@ -32,6 +34,8 @@ export interface Piece {
 
 export interface StrikerState {
   position: Vec2;
+  /** Matter velocity in board units per 1/60-second base step. */
+  velocity?: Vec2;
   /** Whether the striker is currently on the board (not pocketed). */
   active: boolean;
   angle?: number;

@@ -1,5 +1,12 @@
 import Matter from 'matter-js';
-import type { GameMode, ImpactEvent } from 'codacarrom-shared';
+import {
+  applySpinFriction,
+  applySurfaceFriction,
+  getCushionSegments,
+  getPocketJawSegments,
+  type GameMode,
+  type ImpactEvent,
+} from 'codacarrom-shared';
 import type { PracticeDrill } from '../drills';
 import type { Coin, Striker } from '../types';
 import {
@@ -12,16 +19,21 @@ import {
   COIN_FRICTION_AIR,
   COIN_RESTITUTION,
   COIN_RADIUS,
+  COIN_SURFACE_DECELERATION,
   FRICTION_AIR,
+  FIXED_TIME_STEP,
   POCKET_RADIUS,
   POCKETS,
   POSITION_ITERATIONS,
   REST_SPEED,
+  REST_ANGULAR_SPEED,
   SLEEP_THRESHOLD,
   STRIKER_DENSITY,
   STRIKER_FRICTION_AIR,
   STRIKER_RADIUS,
   STRIKER_RESTITUTION,
+  STRIKER_SURFACE_DECELERATION,
+  SPIN_DECELERATION,
   VELOCITY_ITERATIONS,
   WALL_FRICTION,
   WALL_RESTITUTION,
@@ -70,6 +82,7 @@ export class CarromPhysics {
   step(deltaMs: number): void {
     this.impactEvents = [];
     Engine.update(this.engine, deltaMs);
+    this.applyBoardFriction(deltaMs);
   }
 
   drainImpactEvents(): ImpactEvent[] {
@@ -188,10 +201,13 @@ export class CarromPhysics {
     for (const coin of this.coins) {
       if (coin.pocketed) continue;
       if (coin.body.isSleeping) continue;
-      if (this.bodySpeed(coin.body) > REST_SPEED) return false;
+      if (this.bodySpeed(coin.body) > REST_SPEED || Math.abs(coin.body.angularVelocity) > REST_ANGULAR_SPEED) return false;
     }
     const s = this.striker;
-    if (s.active && !s.body.isSleeping && this.bodySpeed(s.body) > REST_SPEED) {
+    if (
+      s.active && !s.body.isSleeping &&
+      (this.bodySpeed(s.body) > REST_SPEED || Math.abs(s.body.angularVelocity) > REST_ANGULAR_SPEED)
+    ) {
       return false;
     }
     return true;
@@ -200,12 +216,18 @@ export class CarromPhysics {
   /** Remove tiny residual motion once a shot has physically settled. */
   settleRestingBodies(): void {
     for (const coin of this.coins) {
-      if (coin.pocketed || this.bodySpeed(coin.body) > REST_SPEED) continue;
+      if (
+        coin.pocketed || this.bodySpeed(coin.body) > REST_SPEED ||
+        Math.abs(coin.body.angularVelocity) > REST_ANGULAR_SPEED
+      ) continue;
       Body.setVelocity(coin.body, { x: 0, y: 0 });
       Body.setAngularVelocity(coin.body, 0);
       Sleeping.set(coin.body, true);
     }
-    if (this.striker.active && this.bodySpeed(this.striker.body) <= REST_SPEED) {
+    if (
+      this.striker.active && this.bodySpeed(this.striker.body) <= REST_SPEED &&
+      Math.abs(this.striker.body.angularVelocity) <= REST_ANGULAR_SPEED
+    ) {
       Body.setVelocity(this.striker.body, { x: 0, y: 0 });
       Body.setAngularVelocity(this.striker.body, 0);
       Sleeping.set(this.striker.body, true);
@@ -288,7 +310,7 @@ export class CarromPhysics {
 
     // Reset engine timing so the next update has a neutral correction
     // factor (delta / lastDelta === 1), avoiding a one-frame jolt.
-    this.engine.timing.lastDelta = 1000 / 60;
+    this.engine.timing.lastDelta = FIXED_TIME_STEP;
 
     this.createCoins();
     this.createStriker();
@@ -337,8 +359,33 @@ export class CarromPhysics {
     return Math.hypot(body.velocity.x, body.velocity.y);
   }
 
+  /** Apply deterministic board drag and spin decay after each solver step. */
+  private applyBoardFriction(deltaMs: number): void {
+    for (const coin of this.coins) {
+      if (coin.pocketed || coin.body.isSleeping) continue;
+      Body.setVelocity(
+        coin.body,
+        applySurfaceFriction(coin.body.velocity, COIN_SURFACE_DECELERATION, deltaMs),
+      );
+      Body.setAngularVelocity(
+        coin.body,
+        applySpinFriction(coin.body.angularVelocity, SPIN_DECELERATION, deltaMs),
+      );
+    }
+
+    if (this.striker.active && !this.striker.body.isSleeping) {
+      Body.setVelocity(
+        this.striker.body,
+        applySurfaceFriction(this.striker.body.velocity, STRIKER_SURFACE_DECELERATION, deltaMs),
+      );
+      Body.setAngularVelocity(
+        this.striker.body,
+        applySpinFriction(this.striker.body.angularVelocity, SPIN_DECELERATION, deltaMs),
+      );
+    }
+  }
+
   private buildStaticGeometry(): void {
-    const t = 40; // wall thickness
     const wallCommon = {
       isStatic: true,
       restitution: WALL_RESTITUTION,
@@ -346,22 +393,22 @@ export class CarromPhysics {
       frictionAir: FRICTION_AIR,
     };
 
-    // Each cushion wall ends (POCKET_RADIUS - COIN_RADIUS) from the corner.
-    // This guarantees the wall gap is always inside the pocket capture circle
-    // for any coin hugging the cushion, so a coin can never slip past the
-    // wall end without being captured. (At coin-y = COIN_RADIUS, the capture
-    // circle extends sqrt(POCKET_RADIUS² - COIN_RADIUS²) ≈ 28.3 from the
-    // corner, well beyond the 17-unit wall gap.)
-    const wallEndInset = POCKET_RADIUS - COIN_RADIUS;
-    const wallLength = BOARD_SIZE - wallEndInset * 2;
-
-    this.walls = [
-      Bodies.rectangle(BOARD_SIZE / 2, -t / 2, wallLength, t, { ...wallCommon, label: 'cushion' }),
-      Bodies.rectangle(BOARD_SIZE + t / 2, BOARD_SIZE / 2, t, wallLength, { ...wallCommon, label: 'cushion' }),
-      Bodies.rectangle(BOARD_SIZE / 2, BOARD_SIZE + t / 2, wallLength, t, { ...wallCommon, label: 'cushion' }),
-      Bodies.rectangle(-t / 2, BOARD_SIZE / 2, t, wallLength, { ...wallCommon, label: 'cushion' }),
-    ];
-    World.add(this.world, this.walls);
+    this.walls = getCushionSegments().map((segment) =>
+      Bodies.rectangle(segment.x, segment.y, segment.length, segment.thickness, {
+        ...wallCommon,
+        angle: segment.angle,
+        label: 'cushion',
+      }),
+    );
+    const roundedJawEnds = getPocketJawSegments().flatMap((jaw) =>
+      [jaw.start, jaw.end].map((point) =>
+        Bodies.circle(point.x, point.y, jaw.thickness / 2, {
+          ...wallCommon,
+          label: 'cushion',
+        }),
+      ),
+    );
+    World.add(this.world, [...this.walls, ...roundedJawEnds]);
 
     this.pockets = POCKETS.map(
       (p) =>

@@ -9,6 +9,7 @@ import {
   COIN_RADIUS,
   CUSHION_THICKNESS,
   FRAME_THICKNESS,
+  getPocketJawSegments,
   POCKETS,
   POCKET_RADIUS,
   STRIKER_RADIUS,
@@ -262,9 +263,8 @@ export class BoardRenderer {
     const { ctx } = this;
     const c = CUSHION_THICKNESS;
 
-    // Each cushion strip stops short of the corners to leave room for
-    // the pocket openings (mirrors the physics wall gaps).
-    const inset = POCKET_RADIUS + 6;
+    // Cushion strips meet the angled pocket jaws at the physical mouth.
+    const inset = POCKET_RADIUS;
     const stripColor = ctx.createLinearGradient(0, 0, 0, c);
     stripColor.addColorStop(0, '#693e24');
     stripColor.addColorStop(0.25, '#3d2418');
@@ -301,6 +301,33 @@ export class BoardRenderer {
     };
     drawVStrip(0, inset, c, BOARD_SIZE - inset * 2);
     drawVStrip(BOARD_SIZE - c, inset, c, BOARD_SIZE - inset * 2);
+
+    // Short, rounded angled jaws shape the pocket mouth like a real board.
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = c * 0.72;
+    ctx.strokeStyle = stripColor;
+    for (const jaw of getPocketJawSegments()) {
+      ctx.beginPath();
+      ctx.moveTo(jaw.start.x, jaw.start.y);
+      ctx.lineTo(jaw.end.x, jaw.end.y);
+      ctx.stroke();
+
+      const dx = jaw.end.x - jaw.start.x;
+      const dy = jaw.end.y - jaw.start.y;
+      const length = Math.hypot(dx, dy);
+      const nx = -dy / length;
+      const ny = dx / length;
+      ctx.strokeStyle = 'rgba(242,190,130,0.2)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(jaw.start.x + nx * c * 0.2, jaw.start.y + ny * c * 0.2);
+      ctx.lineTo(jaw.end.x + nx * c * 0.2, jaw.end.y + ny * c * 0.2);
+      ctx.stroke();
+      ctx.strokeStyle = stripColor;
+      ctx.lineWidth = c * 0.72;
+    }
+    ctx.restore();
   }
 
   private drawPlayingSurface(): void {

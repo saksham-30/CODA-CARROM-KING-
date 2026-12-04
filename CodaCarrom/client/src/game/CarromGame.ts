@@ -11,6 +11,7 @@ import {
   BASELINE_MAX_X,
   BASELINE_MIN_X,
   BASELINE_TOP,
+  FIXED_TIME_STEP,
   MAX_SHOT_IMPULSE,
   PIECE_SCORE,
 } from './config';
@@ -42,11 +43,11 @@ export class CarromGame {
   private stepsLastShot = 0;
 
   /** Fixed physics timestep in ms. Matter.js expects a consistent delta. */
-  private readonly FIXED_STEP = 1000 / 60;
+  private readonly FIXED_STEP = FIXED_TIME_STEP;
   /** Accumulates frame time so we only ever step in FIXED_STEP increments. */
   private accumulator = 0;
   /** Safety cap to avoid spiral-of-death on a stalled tab. */
-  private readonly MAX_STEPS_PER_FRAME = 5;
+  private readonly MAX_STEPS_PER_FRAME = 8;
 
   constructor(
     canvas: HTMLCanvasElement,
