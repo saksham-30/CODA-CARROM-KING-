@@ -129,8 +129,14 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
         <div className="game-hud">
           <div className="mode-banner"><span>MODE</span><strong>{modeLabel(state?.mode ?? mode)}</strong></div>
           <div className="room-code-card">
-            <span>ROOM CODE</span>
-            <strong>{roomId}</strong>
+            <div className="room-code-info">
+              <span>ROOM CODE</span>
+              <strong>{roomId}</strong>
+            </div>
+            <div className={`connection-indicator ${connected ? 'connected' : 'disconnected'}`} role="status" aria-live="polite">
+              <span className="connection-dot" />
+              {connected ? 'CONNECTED' : state ? 'RECONNECTING' : 'CONNECTING'}
+            </div>
             <Button variant="secondary" onClick={copyRoomCode}>
               {copiedRoomCode ? <Check size={15} /> : <Copy size={15} />}
               {copiedRoomCode ? 'Copied' : 'Copy'}
@@ -145,6 +151,7 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
               pocketed={localPlayer?.pocketed ?? 0}
               active={isMyTurn}
               turnLabel={isMyTurn ? 'YOUR TURN' : undefined}
+              progressTotal={state?.mode === 'freestyle' ? undefined : 9}
             />
             {state?.mode !== 'disc-pool' && (
               <div
@@ -163,6 +170,7 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
               pocketed={opponent?.pocketed ?? 0}
               active={state?.currentPlayerId === opponent?.id}
               turnLabel={state?.currentPlayerId === opponent?.id ? 'THEIR TURN' : undefined}
+              progressTotal={state?.mode === 'freestyle' ? undefined : 9}
             />
           </div>
 
@@ -225,9 +233,10 @@ interface ScoreCardProps {
   pocketed: number;
   active: boolean;
   turnLabel?: string;
+  progressTotal?: number;
 }
 
-function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel }: ScoreCardProps) {
+function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel, progressTotal }: ScoreCardProps) {
   return (
     <div className={`score-card ${active ? 'active' : ''}`}>
       <span className={`coin-dot ${dotClass}`} />
@@ -240,6 +249,17 @@ function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel }: Scor
           <span className="score-value">{score}</span>
           <span className="pocket-count">{pocketed} pocketed</span>
         </div>
+        {progressTotal !== undefined && (
+          <div
+            className={`score-progress ${dotClass}`}
+            role="img"
+            aria-label={`${Math.min(pocketed, progressTotal)} of ${progressTotal} pieces pocketed`}
+          >
+            {Array.from({ length: progressTotal }, (_, index) => (
+              <span className={index < pocketed ? 'pocketed' : ''} key={index} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

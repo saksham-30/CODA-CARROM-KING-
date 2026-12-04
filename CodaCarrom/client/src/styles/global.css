@@ -282,17 +282,56 @@ a:focus-visible {
   background: rgba(28, 34, 48, 0.82);
 }
 
-.room-code-card > span {
+.room-code-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.room-code-info > span {
   color: var(--text-dim);
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.1em;
 }
 
-.room-code-card > strong {
+.room-code-info > strong {
   color: var(--accent-hover);
   font-size: 1rem;
   letter-spacing: 0.18em;
+}
+
+.connection-indicator {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  color: var(--text-dim);
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+}
+
+.connection-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #efaa50;
+  box-shadow: 0 0 0 3px rgba(239, 170, 80, 0.1);
+}
+
+.connection-indicator.connected {
+  color: #72d79a;
+}
+
+.connection-indicator.connected .connection-dot {
+  background: #53ce82;
+  box-shadow: 0 0 0 3px rgba(83, 206, 130, 0.12), 0 0 9px rgba(83, 206, 130, 0.5);
+}
+
+.connection-indicator.disconnected .connection-dot {
+  animation: turn-pulse 1.8s ease-in-out infinite;
 }
 
 .connection-error {
@@ -579,6 +618,31 @@ a:focus-visible {
 .pocket-count {
   color: var(--text-dim);
   font-size: 0.7rem;
+}
+
+.score-progress {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+  margin-top: 0.08rem;
+}
+
+.score-progress > span {
+  height: 3px;
+  min-width: 0;
+  flex: 1;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.score-progress.white > span.pocketed {
+  background: #f1e6ca;
+  box-shadow: 0 0 5px rgba(241, 230, 202, 0.28);
+}
+
+.score-progress.black > span.pocketed {
+  background: #c2a46f;
+  box-shadow: 0 0 5px rgba(194, 164, 111, 0.25);
 }
 
 .status-bar {

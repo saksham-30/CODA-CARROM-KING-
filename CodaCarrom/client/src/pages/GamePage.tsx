@@ -103,6 +103,7 @@ export default function GamePage({ mode, drill, onExit }: GamePageProps) {
               pocketed={snap?.whitePocketed ?? 0}
               active={snap?.activePlayer === 'white'}
               turnLabel={snap?.activePlayer === 'white' ? 'TO SHOOT' : undefined}
+              progressTotal={mode === 'freestyle' ? undefined : 9}
             />
             {mode !== 'disc-pool' && (
               <div
@@ -121,6 +122,7 @@ export default function GamePage({ mode, drill, onExit }: GamePageProps) {
               pocketed={snap?.blackPocketed ?? 0}
               active={snap?.activePlayer === 'black'}
               turnLabel={snap?.activePlayer === 'black' ? 'TO SHOOT' : undefined}
+              progressTotal={mode === 'freestyle' ? undefined : 9}
             />
           </div>
 
@@ -193,9 +195,10 @@ interface ScoreCardProps {
   pocketed: number;
   active: boolean;
   turnLabel?: string;
+  progressTotal?: number;
 }
 
-function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel }: ScoreCardProps) {
+function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel, progressTotal }: ScoreCardProps) {
   return (
     <div className={`score-card ${active ? 'active' : ''}`}>
       <span className={`coin-dot ${dotClass}`} />
@@ -208,6 +211,17 @@ function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel }: Scor
           <span className="score-value">{score}</span>
           <span className="pocket-count">{pocketed} pocketed</span>
         </div>
+        {progressTotal !== undefined && (
+          <div
+            className={`score-progress ${dotClass}`}
+            role="img"
+            aria-label={`${Math.min(pocketed, progressTotal)} of ${progressTotal} pieces pocketed`}
+          >
+            {Array.from({ length: progressTotal }, (_, index) => (
+              <span className={index < pocketed ? 'pocketed' : ''} key={index} />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
