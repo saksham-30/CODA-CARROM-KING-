@@ -61,7 +61,7 @@ export default function GamePage({ mode, drill, onExit }: GamePageProps) {
         onReset={() => gameRef.current?.reset()}
         onHome={onExit}
       />
-      <main className="game">
+      <main className="game game-layout">
         <div className="game-board-wrap">
           <canvas ref={canvasRef} className="game-canvas" />
           {snap?.phase === 'finished' && (
@@ -102,10 +102,16 @@ export default function GamePage({ mode, drill, onExit }: GamePageProps) {
               score={snap?.whiteScore ?? 0}
               pocketed={snap?.whitePocketed ?? 0}
               active={snap?.activePlayer === 'white'}
+              turnLabel={snap?.activePlayer === 'white' ? 'TO SHOOT' : undefined}
             />
             {mode !== 'disc-pool' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Crown size={16} color={snap?.queenPocketed ? '#f0a830' : '#475569'} />
+              <div
+                className={`queen-indicator ${snap?.queenPocketed ? 'queen-pocketed' : ''}`}
+                aria-label={snap?.queenPocketed ? 'Queen pocketed' : 'Queen in play'}
+                title={snap?.queenPocketed ? 'Queen pocketed' : 'Queen in play'}
+              >
+                <Crown size={15} />
+                <span>QUEEN</span>
               </div>
             )}
             <ScoreCard
@@ -114,20 +120,23 @@ export default function GamePage({ mode, drill, onExit }: GamePageProps) {
               score={snap?.blackScore ?? 0}
               pocketed={snap?.blackPocketed ?? 0}
               active={snap?.activePlayer === 'black'}
+              turnLabel={snap?.activePlayer === 'black' ? 'TO SHOOT' : undefined}
             />
           </div>
 
-          <div className="status-bar">
+          <div className={`status-bar status-${snap?.phase ?? 'aiming'}`}>
             <div className="phase">
-              <span className={`phase-pill ${snap?.phase ?? ''}`}>{PHASE_LABEL[snap?.phase ?? 'aiming']}</span>
+              <span className={`phase-pill ${snap?.phase ?? ''}`} aria-live="polite">
+                {PHASE_LABEL[snap?.phase ?? 'aiming']}
+              </span>
               {snap?.activePlayer && (
                 <span>
                   Playing: <strong style={{ color: 'var(--text)' }}>{mode === 'freestyle' ? (snap.activePlayer === 'white' ? 'Player 1' : 'Player 2') : snap.activePlayer}</strong>
                 </span>
               )}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>POWER</span>
+            <div className={`shot-power-control ${canShoot ? 'power-ready' : ''}`}>
+              <span className="shot-power-label">POWER</span>
               <div
                 className="power-bar"
                 role="progressbar"
@@ -183,15 +192,22 @@ interface ScoreCardProps {
   score: number;
   pocketed: number;
   active: boolean;
+  turnLabel?: string;
 }
 
-function ScoreCard({ label, dotClass, score, pocketed, active }: ScoreCardProps) {
+function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel }: ScoreCardProps) {
   return (
     <div className={`score-card ${active ? 'active' : ''}`}>
       <span className={`coin-dot ${dotClass}`} />
       <div className="score-info">
-        <span className="score-label">{label} · {pocketed} pocketed</span>
-        <span className="score-value">{score}</span>
+        <div className="score-name-row">
+          <span className="score-label">{label}</span>
+          {turnLabel && <span className="score-turn-tag">{turnLabel}</span>}
+        </div>
+        <div className="score-result">
+          <span className="score-value">{score}</span>
+          <span className="pocket-count">{pocketed} pocketed</span>
+        </div>
       </div>
     </div>
   );

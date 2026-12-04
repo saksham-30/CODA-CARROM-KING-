@@ -90,7 +90,7 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
   return (
     <>
       <Header title={`CodaCarrom — ${modeLabel(state?.mode ?? mode)} Online`} onHome={onExit} />
-      <main className="game">
+      <main className="game game-layout">
         <div className="game-board-wrap">
           <canvas ref={canvasRef} className="game-canvas" />
           {state?.phase === 'waiting' && (
@@ -144,10 +144,16 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
               score={localPlayer?.score ?? 0}
               pocketed={localPlayer?.pocketed ?? 0}
               active={isMyTurn}
+              turnLabel={isMyTurn ? 'YOUR TURN' : undefined}
             />
             {state?.mode !== 'disc-pool' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Crown size={16} color={state?.queenPocketed ? '#f0a830' : '#475569'} />
+              <div
+                className={`queen-indicator ${state?.queenPocketed ? 'queen-pocketed' : ''}`}
+                aria-label={state?.queenPocketed ? 'Queen pocketed' : 'Queen in play'}
+                title={state?.queenPocketed ? 'Queen pocketed' : 'Queen in play'}
+              >
+                <Crown size={15} />
+                <span>QUEEN</span>
               </div>
             )}
             <ScoreCard
@@ -156,26 +162,19 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
               score={opponent?.score ?? 0}
               pocketed={opponent?.pocketed ?? 0}
               active={state?.currentPlayerId === opponent?.id}
+              turnLabel={state?.currentPlayerId === opponent?.id ? 'THEIR TURN' : undefined}
             />
           </div>
 
-          <div className="status-bar">
+          <div className={`status-bar status-${state?.phase ?? 'waiting'}`}>
             <div className="phase">
               <span className={`phase-pill ${state?.phase ?? ''}`}>
-                {PHASE_LABEL[state?.phase ?? 'waiting']}
+                {state?.phase === 'aiming'
+                  ? isMyTurn ? 'Your turn — aim' : `${opponent?.name ?? 'Opponent'} to shoot`
+                  : PHASE_LABEL[state?.phase ?? 'waiting']}
               </span>
-              {connected && (
-                <span>
-                  {isMyTurn ? (
-                    <strong style={{ color: 'var(--accent)' }}>Your turn</strong>
-                  ) : (
-                    <span>{opponent?.name ?? 'Opponent'}'s turn</span>
-                  )}
-                </span>
-              )}
             </div>
-            {canShoot && (
-              <div className="shot-power-control">
+            <div className={`shot-power-control ${canShoot ? 'power-ready' : ''}`}>
                 <span className="shot-power-label">POWER</span>
                 <div
                   className="power-bar"
@@ -191,8 +190,7 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
                   />
                 </div>
                 <strong className="power-value">{Math.round(shotPower * 100)}%</strong>
-              </div>
-            )}
+            </div>
           </div>
 
           <div className="controls-row">
@@ -226,15 +224,22 @@ interface ScoreCardProps {
   score: number;
   pocketed: number;
   active: boolean;
+  turnLabel?: string;
 }
 
-function ScoreCard({ label, dotClass, score, pocketed, active }: ScoreCardProps) {
+function ScoreCard({ label, dotClass, score, pocketed, active, turnLabel }: ScoreCardProps) {
   return (
     <div className={`score-card ${active ? 'active' : ''}`}>
       <span className={`coin-dot ${dotClass}`} />
       <div className="score-info">
-        <span className="score-label">{label} · {pocketed} pocketed</span>
-        <span className="score-value">{score}</span>
+        <div className="score-name-row">
+          <span className="score-label">{label}</span>
+          {turnLabel && <span className="score-turn-tag">{turnLabel}</span>}
+        </div>
+        <div className="score-result">
+          <span className="score-value">{score}</span>
+          <span className="pocket-count">{pocketed} pocketed</span>
+        </div>
       </div>
     </div>
   );
