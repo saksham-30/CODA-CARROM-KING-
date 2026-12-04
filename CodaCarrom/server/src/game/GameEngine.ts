@@ -330,9 +330,6 @@ export class GameEngine {
       }
     }
 
-    // Restore the striker for the next turn.
-    this.restoreStriker();
-
     // Determine turn continuation.
     if (this.foulThisTurn) {
       this.switchTurn();
@@ -348,6 +345,15 @@ export class GameEngine {
       this.phase = 'finished';
       this.winnerId = this.determineWinner();
     } else if (this.players.length >= 2) {
+      // The online server owns striker placement, so reset it after the turn
+      // decision (which may keep the same player or switch to their opponent).
+      // This also restores a striker that was pocketed as a foul.
+      const nextPlayer = this.currentPlayer();
+      if (nextPlayer) {
+        const baselineY = nextPlayer.team === 'white' ? BASELINE_BOTTOM : BASELINE_TOP;
+        const strikerX = this.findFreeStrikerX(BOARD.size / 2, baselineY);
+        this.placeStriker(strikerX, baselineY);
+      }
       this.phase = 'aiming';
     } else {
       this.phase = 'waiting';
@@ -460,20 +466,6 @@ export class GameEngine {
     Body.setPosition(this.striker.body, { x, y });
     Body.setVelocity(this.striker.body, { x: 0, y: 0 });
     Body.setAngularVelocity(this.striker.body, 0);
-  }
-
-  /**
-   * Prepare the striker for the next turn. The body MUST be re-added to
-   * the world here if it was removed by a pocket — setting `active` alone
-   * would leave a ghost body: `placeStriker` skips its own World.add
-   * because `active` is already true, so the next shot would never collide
-   * with anything.
-   */
-  private restoreStriker(): void {
-    if (!this.striker.active) {
-      World.add(this.world, this.striker.body);
-      this.striker.active = true;
-    }
   }
 
   /** Build a full snapshot to broadcast to clients. */
