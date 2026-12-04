@@ -70,8 +70,12 @@ export const PHYSICS = {
   /** Contact friction (affects collision energy loss, not free sliding). */
   coinFriction: 0.05,
   cushionFriction: 0.02,
-  /** Matter.js per-step damping tuned for a smooth but finite carrom glide. */
+  /** General damping for static geometry; moving pieces use tuned values below. */
   frictionAir: 0.05,
+  /** Surface drag for coins: shortens the glide after each impact. */
+  coinFrictionAir: 0.075,
+  /** Keep the striker responsive on approach, then let it settle promptly. */
+  strikerFrictionAir: 0.055,
 
   /** Speed below which a piece is considered stopped. */
   restSpeed: 0.18,

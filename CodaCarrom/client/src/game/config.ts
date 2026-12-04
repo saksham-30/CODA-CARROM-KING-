@@ -73,11 +73,12 @@ export const WALL_RESTITUTION = PHYSICS.cushionRestitution;
 export const COIN_FRICTION = PHYSICS.coinFriction;
 export const WALL_FRICTION = PHYSICS.cushionFriction;
 
-/**
- * Air friction — the primary deceleration for sliding coins.
- * Applied every step regardless of contact.
- */
+/** Default air damping for non-piece physics bodies. */
 export const FRICTION_AIR = PHYSICS.frictionAir;
+/** Per-step damping applied to each moving carrom coin. */
+export const COIN_FRICTION_AIR = PHYSICS.coinFrictionAir;
+/** Per-step damping applied to the striker. */
+export const STRIKER_FRICTION_AIR = PHYSICS.strikerFrictionAir;
 
 /** Density of coins and striker. Striker is heavier so it transfers
  *  momentum well without being launched by lighter coins. */

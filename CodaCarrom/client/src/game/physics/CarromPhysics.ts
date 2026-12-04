@@ -9,6 +9,7 @@ import {
   BOARD_SIZE,
   COIN_DENSITY,
   COIN_FRICTION,
+  COIN_FRICTION_AIR,
   COIN_RESTITUTION,
   COIN_RADIUS,
   FRICTION_AIR,
@@ -18,6 +19,7 @@ import {
   REST_SPEED,
   SLEEP_THRESHOLD,
   STRIKER_DENSITY,
+  STRIKER_FRICTION_AIR,
   STRIKER_RADIUS,
   STRIKER_RESTITUTION,
   VELOCITY_ITERATIONS,
@@ -425,7 +427,7 @@ export class CarromPhysics {
     const body = Bodies.circle(x, y, COIN_RADIUS, {
       restitution: COIN_RESTITUTION,
       friction: COIN_FRICTION,
-      frictionAir: FRICTION_AIR,
+      frictionAir: COIN_FRICTION_AIR,
       density: COIN_DENSITY,
       sleepThreshold: SLEEP_THRESHOLD,
       label: 'coin',
@@ -438,7 +440,7 @@ export class CarromPhysics {
     const body = Bodies.circle(BOARD_SIZE / 2, BASELINE_BOTTOM, STRIKER_RADIUS, {
       restitution: STRIKER_RESTITUTION,
       friction: COIN_FRICTION,
-      frictionAir: FRICTION_AIR,
+      frictionAir: STRIKER_FRICTION_AIR,
       density: STRIKER_DENSITY,
       sleepThreshold: SLEEP_THRESHOLD,
       label: 'striker',

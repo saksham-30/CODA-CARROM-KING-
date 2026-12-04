@@ -592,7 +592,7 @@ export class GameEngine {
     const body = Bodies.circle(x, y, PIECE.radius, {
       restitution: PHYSICS.coinRestitution,
       friction: PHYSICS.coinFriction,
-      frictionAir: PHYSICS.frictionAir,
+      frictionAir: PHYSICS.coinFrictionAir,
       density: PIECE.density,
       sleepThreshold: PHYSICS.sleepThreshold,
       label: 'coin',
@@ -605,7 +605,7 @@ export class GameEngine {
     const body = Bodies.circle(BOARD.size / 2, BASELINE_BOTTOM, STRIKER.radius, {
       restitution: PHYSICS.strikerRestitution,
       friction: PHYSICS.coinFriction,
-      frictionAir: PHYSICS.frictionAir,
+      frictionAir: PHYSICS.strikerFrictionAir,
       density: STRIKER.density,
       sleepThreshold: PHYSICS.sleepThreshold,
       label: 'striker',
