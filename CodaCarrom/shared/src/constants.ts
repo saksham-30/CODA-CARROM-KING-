@@ -55,13 +55,7 @@ export const PIECE = {
  */
 export const PHYSICS = {
   /** Fixed timestep (ms) used by both engines. Never vary this. */
-  fixedDt: 1000 / 120,
-  /** Two simulation substeps are processed for each 60Hz server update. */
-  substepsPerNetworkTick: 2,
-  /** Thickness of the physical cushion rail. */
-  cushionWallThickness: 40,
-  /** Thickness of the angled pocket jaws. */
-  pocketJawThickness: 12,
+  fixedDt: 1000 / 60,
   /** Solver iterations for stable contacts in tight clusters. */
   positionIterations: 12,
   velocityIterations: 8,
@@ -69,27 +63,22 @@ export const PHYSICS = {
   sleepThreshold: 24,
 
   /** See the restitution model comment above. */
-  coinRestitution: 0.36,
-  strikerRestitution: 0.52,
-  cushionRestitution: 0.44,
+  coinRestitution: 0.68,
+  strikerRestitution: 0.72,
+  cushionRestitution: 0.5,
 
   /** Contact friction (affects collision energy loss, not free sliding). */
-  coinFriction: 0.14,
-  cushionFriction: 0.18,
-  /** Air drag stays near zero; pieces slow down through board friction below. */
-  frictionAir: 0,
-  coinFrictionAir: 0,
-  strikerFrictionAir: 0,
-  /** Linear surface deceleration in board units per second squared. */
-  coinSurfaceDeceleration: 7600,
-  strikerSurfaceDeceleration: 6500,
-  /** Angular deceleration in radians per second squared after impacts. */
-  spinDeceleration: 24,
+  coinFriction: 0.05,
+  cushionFriction: 0.02,
+  /** General damping for static geometry; moving pieces use tuned values below. */
+  frictionAir: 0.05,
+  /** Surface drag for coins: shortens the glide after each impact. */
+  coinFrictionAir: 0.075,
+  /** Keep the striker responsive on approach, then let it settle promptly. */
+  strikerFrictionAir: 0.055,
 
   /** Speed below which a piece is considered stopped. */
   restSpeed: 0.18,
-  /** Angular speed (in Matter's 60Hz velocity units) considered settled. */
-  restAngularSpeed: 0.012,
   /**
    * A coin is pocketed when its centre comes within
    * pocketRadius - pocketCaptureInset of a pocket centre. The small inset
@@ -97,7 +86,7 @@ export const PHYSICS = {
    */
   pocketCaptureInset: 2,
   /** Safety cap on simulation steps per shot (~10 seconds of sim). */
-  maxSettleSteps: 720,
+  maxSettleSteps: 360,
 } as const;
 
 export const GAME = {

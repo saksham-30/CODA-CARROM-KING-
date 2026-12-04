@@ -16,10 +16,6 @@ import {
   BASELINE_MIN_X,
   BASELINE_TOP,
   BOARD,
-  applySpinFriction,
-  applySurfaceFriction,
-  getCushionSegments,
-  getPocketJawSegments,
   GAME,
   PHYSICS,
   PIECE,
@@ -217,7 +213,6 @@ export class GameEngine {
     if (this.phase !== 'simulating') return false;
 
     Engine.update(this.engine, PHYSICS.fixedDt);
-    this.applyBoardFriction();
     this.simulationTick += 1;
     this.detectPockets();
     this.simulationSteps += 1;
@@ -394,16 +389,10 @@ export class GameEngine {
     for (const coin of this.coins) {
       if (coin.pocketed) continue;
       if (coin.body.isSleeping) continue;
-      if (
-        this.bodySpeed(coin.body) > PHYSICS.restSpeed ||
-        Math.abs(coin.body.angularVelocity) > PHYSICS.restAngularSpeed
-      ) return false;
+      if (this.bodySpeed(coin.body) > PHYSICS.restSpeed) return false;
     }
     const s = this.striker;
-    if (
-      s.active && !s.body.isSleeping &&
-      (this.bodySpeed(s.body) > PHYSICS.restSpeed || Math.abs(s.body.angularVelocity) > PHYSICS.restAngularSpeed)
-    ) {
+    if (s.active && !s.body.isSleeping && this.bodySpeed(s.body) > PHYSICS.restSpeed) {
       return false;
     }
     return true;
@@ -412,18 +401,12 @@ export class GameEngine {
   /** Clear sub-threshold drift so it cannot leak into the next turn. */
   private settleRestingBodies(): void {
     for (const coin of this.coins) {
-      if (
-        coin.pocketed || this.bodySpeed(coin.body) > PHYSICS.restSpeed ||
-        Math.abs(coin.body.angularVelocity) > PHYSICS.restAngularSpeed
-      ) continue;
+      if (coin.pocketed || this.bodySpeed(coin.body) > PHYSICS.restSpeed) continue;
       Body.setVelocity(coin.body, { x: 0, y: 0 });
       Body.setAngularVelocity(coin.body, 0);
       Sleeping.set(coin.body, true);
     }
-    if (
-      this.striker.active && this.bodySpeed(this.striker.body) <= PHYSICS.restSpeed &&
-      Math.abs(this.striker.body.angularVelocity) <= PHYSICS.restAngularSpeed
-    ) {
+    if (this.striker.active && this.bodySpeed(this.striker.body) <= PHYSICS.restSpeed) {
       Body.setVelocity(this.striker.body, { x: 0, y: 0 });
       Body.setAngularVelocity(this.striker.body, 0);
       Sleeping.set(this.striker.body, true);
@@ -446,32 +429,6 @@ export class GameEngine {
 
   private bodySpeed(body: Matter.Body): number {
     return Math.hypot(body.velocity.x, body.velocity.y);
-  }
-
-  /** Same deterministic surface drag and spin decay as the local engine. */
-  private applyBoardFriction(): void {
-    for (const coin of this.coins) {
-      if (coin.pocketed || coin.body.isSleeping) continue;
-      Body.setVelocity(
-        coin.body,
-        applySurfaceFriction(coin.body.velocity, PHYSICS.coinSurfaceDeceleration, PHYSICS.fixedDt),
-      );
-      Body.setAngularVelocity(
-        coin.body,
-        applySpinFriction(coin.body.angularVelocity, PHYSICS.spinDeceleration, PHYSICS.fixedDt),
-      );
-    }
-
-    if (this.striker.active && !this.striker.body.isSleeping) {
-      Body.setVelocity(
-        this.striker.body,
-        applySurfaceFriction(this.striker.body.velocity, PHYSICS.strikerSurfaceDeceleration, PHYSICS.fixedDt),
-      );
-      Body.setAngularVelocity(
-        this.striker.body,
-        applySpinFriction(this.striker.body.angularVelocity, PHYSICS.spinDeceleration, PHYSICS.fixedDt),
-      );
-    }
   }
 
   /**
@@ -517,7 +474,6 @@ export class GameEngine {
       id: c.id,
       color: c.color,
       position: { x: c.body.position.x, y: c.body.position.y },
-      velocity: { x: c.body.velocity.x, y: c.body.velocity.y },
       pocketed: c.pocketed,
       angle: c.body.angle,
     }));
@@ -530,7 +486,6 @@ export class GameEngine {
       pieces,
       striker: {
         position: { x: this.striker.body.position.x, y: this.striker.body.position.y },
-        velocity: { x: this.striker.body.velocity.x, y: this.striker.body.velocity.y },
         active: this.striker.active,
         angle: this.striker.body.angle,
       },
@@ -570,6 +525,7 @@ export class GameEngine {
   }
 
   private buildStaticGeometry(): void {
+    const t = 40;
     const common = {
       isStatic: true,
       restitution: PHYSICS.cushionRestitution,
@@ -577,22 +533,20 @@ export class GameEngine {
       frictionAir: PHYSICS.frictionAir,
     };
 
-    this.walls = getCushionSegments().map((segment) =>
-      Bodies.rectangle(segment.x, segment.y, segment.length, segment.thickness, {
-        ...common,
-        angle: segment.angle,
-        label: 'cushion',
-      }),
-    );
-    const roundedJawEnds = getPocketJawSegments().flatMap((jaw) =>
-      [jaw.start, jaw.end].map((point) =>
-        Bodies.circle(point.x, point.y, jaw.thickness / 2, {
-          ...common,
-          label: 'cushion',
-        }),
-      ),
-    );
-    World.add(this.world, [...this.walls, ...roundedJawEnds]);
+    // Each cushion ends (POCKET_RADIUS - PIECE_RADIUS) from the corner so
+    // the wall gap always sits inside the pocket capture circle for any
+    // coin hugging the cushion — a coin can never slip past the wall end
+    // without being captured. (Matches the client geometry exactly.)
+    const wallEndInset = BOARD.pocketRadius - PIECE.radius;
+    const wallLength = BOARD.size - wallEndInset * 2;
+
+    this.walls = [
+      Bodies.rectangle(BOARD.size / 2, -t / 2, wallLength, t, common),
+      Bodies.rectangle(BOARD.size + t / 2, BOARD.size / 2, t, wallLength, common),
+      Bodies.rectangle(BOARD.size / 2, BOARD.size + t / 2, wallLength, t, common),
+      Bodies.rectangle(-t / 2, BOARD.size / 2, t, wallLength, common),
+    ];
+    World.add(this.world, this.walls);
 
     this.pockets = BOARD.pockets.map(
       (p) =>

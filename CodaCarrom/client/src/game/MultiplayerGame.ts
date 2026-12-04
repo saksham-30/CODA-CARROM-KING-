@@ -3,13 +3,13 @@ import { BoardRenderer } from './rendering/BoardRenderer';
 import { StrikeController } from './controls/StrikeController';
 import { gameSoundEffects } from './SoundEffects';
 import type { AimInfo } from './types';
-import type { GameMode, GameState, StrikeInput, Vec2 } from 'codacarrom-shared';
+import type { GameMode, GameState, StrikeInput } from 'codacarrom-shared';
 import { EVENT, PHYSICS, type ClientEvent, type ServerEvent } from 'codacarrom-shared';
 import { BASELINE_BOTTOM, BASELINE_MAX_X, BASELINE_MIN_X, BASELINE_TOP } from './config';
 
 export type StateListener = (state: GameState) => void;
 type TimedSnapshot = { state: GameState; receivedAt: number };
-const INTERPOLATION_BUFFER_TICKS = 6;
+const INTERPOLATION_BUFFER_TICKS = 3;
 const UI_UPDATE_INTERVAL_MS = 100;
 
 /**
@@ -220,7 +220,6 @@ export class MultiplayerGame {
     const span = b.state.simulationTick - a.state.simulationTick;
     if (span <= 0) return b.state;
     const t = Math.max(0, Math.min(1, (targetTick - a.state.simulationTick) / span));
-    const intervalSeconds = span * PHYSICS.fixedDt / 1000;
     if (a.state.phase !== b.state.phase || a.state.turnNumber !== b.state.turnNumber) {
       return t < 1 ? a.state : b.state;
     }
@@ -234,28 +233,20 @@ export class MultiplayerGame {
         return {
           ...piece,
           angle: this.interpolateAngle(previous.angle ?? 0, piece.angle ?? 0, t),
-          position: this.interpolatePosition(
-            previous.position,
-            piece.position,
-            previous.velocity,
-            piece.velocity,
-            t,
-            intervalSeconds,
-          ),
+          position: {
+            x: previous.position.x + (piece.position.x - previous.position.x) * t,
+            y: previous.position.y + (piece.position.y - previous.position.y) * t,
+          },
         };
       }),
       striker: a.state.striker.active === b.state.striker.active && a.state.striker.active
         ? {
             ...b.state.striker,
             angle: this.interpolateAngle(a.state.striker.angle ?? 0, b.state.striker.angle ?? 0, t),
-            position: this.interpolatePosition(
-              a.state.striker.position,
-              b.state.striker.position,
-              a.state.striker.velocity,
-              b.state.striker.velocity,
-              t,
-              intervalSeconds,
-            ),
+            position: {
+              x: a.state.striker.position.x + (b.state.striker.position.x - a.state.striker.position.x) * t,
+              y: a.state.striker.position.y + (b.state.striker.position.y - a.state.striker.position.y) * t,
+            },
           }
         : t < 1 ? a.state.striker : b.state.striker,
     };
@@ -264,61 +255,6 @@ export class MultiplayerGame {
   private interpolateAngle(from: number, to: number, amount: number): number {
     const delta = ((to - from + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
     return from + delta * amount;
-  }
-
-  /** Velocity-aware interpolation gives smooth updates without crossing an impact. */
-  private interpolatePosition(
-    from: Vec2,
-    to: Vec2,
-    fromVelocity: Vec2 | undefined,
-    toVelocity: Vec2 | undefined,
-    amount: number,
-    durationSeconds: number,
-  ): Vec2 {
-    if (!fromVelocity || !toVelocity || durationSeconds <= 0) {
-      return {
-        x: from.x + (to.x - from.x) * amount,
-        y: from.y + (to.y - from.y) * amount,
-      };
-    }
-
-    return {
-      x: this.interpolateAxis(from.x, to.x, fromVelocity.x, toVelocity.x, amount, durationSeconds),
-      y: this.interpolateAxis(from.y, to.y, fromVelocity.y, toVelocity.y, amount, durationSeconds),
-    };
-  }
-
-  private interpolateAxis(
-    from: number,
-    to: number,
-    fromVelocity: number,
-    toVelocity: number,
-    amount: number,
-    durationSeconds: number,
-  ): number {
-    const delta = to - from;
-    if (Math.abs(delta) < 0.0001) return from;
-
-    // Network snapshots carry Matter velocity (per 1/60s base step).
-    // Clamp tangents to the segment direction so rebounds never overshoot.
-    const secant = delta / durationSeconds;
-    const direction = Math.sign(secant);
-    const tangentLimit = Math.abs(secant) * 3;
-    const tangent = (velocity: number) => {
-      const realVelocity = velocity * 60;
-      if (Math.sign(realVelocity) !== direction) return 0;
-      return direction * Math.min(Math.abs(realVelocity), tangentLimit);
-    };
-    const m0 = tangent(fromVelocity) * durationSeconds;
-    const m1 = tangent(toVelocity) * durationSeconds;
-    const t2 = amount * amount;
-    const t3 = t2 * amount;
-    const value =
-      (2 * t3 - 3 * t2 + 1) * from +
-      (t3 - 2 * t2 + amount) * m0 +
-      (-2 * t3 + 3 * t2) * to +
-      (t3 - t2) * m1;
-    return Math.max(Math.min(from, to), Math.min(Math.max(from, to), value));
   }
 
   private send(event: ClientEvent): void {

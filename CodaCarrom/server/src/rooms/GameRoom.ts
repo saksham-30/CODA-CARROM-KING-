@@ -18,19 +18,14 @@ export class GameRoom {
   constructor(id: string) {
     this.id = id;
     this.simulationTimer = setInterval(() => {
-      let advancedSteps = 0;
-      for (let step = 0; step < PHYSICS.substepsPerNetworkTick; step += 1) {
-        if (!this.engine.advanceSimulation()) break;
-        advancedSteps += 1;
-      }
-      if (advancedSteps === 0) return;
-      this.stepsSinceBroadcast += advancedSteps;
+      if (!this.engine.advanceSimulation()) return;
+      this.stepsSinceBroadcast += 1;
       const phase = this.engine.getState().phase;
       if (this.stepsSinceBroadcast >= 2 || phase !== 'simulating') {
         this.stepsSinceBroadcast = 0;
         this.broadcastState();
       }
-    }, PHYSICS.fixedDt * PHYSICS.substepsPerNetworkTick);
+    }, PHYSICS.fixedDt);
     this.simulationTimer.unref?.();
   }
 

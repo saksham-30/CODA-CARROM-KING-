@@ -12,7 +12,6 @@ import {
   BASELINE_TOP,
   BOARD,
   GAME,
-  getPocketJawSegments,
   PHYSICS,
   PIECE,
   STRIKER,
@@ -23,11 +22,9 @@ export {
   BASELINE_MAX_X,
   BASELINE_MIN_X,
   BASELINE_TOP,
-  getPocketJawSegments,
 };
 
 export const BOARD_SIZE = BOARD.size;
-export const FIXED_TIME_STEP = PHYSICS.fixedDt;
 
 /** Thickness of the wooden frame drawn around the cushions (visual only). */
 export const FRAME_THICKNESS = 48;
@@ -82,11 +79,6 @@ export const FRICTION_AIR = PHYSICS.frictionAir;
 export const COIN_FRICTION_AIR = PHYSICS.coinFrictionAir;
 /** Per-step damping applied to the striker. */
 export const STRIKER_FRICTION_AIR = PHYSICS.strikerFrictionAir;
-/** Board-surface rolling/sliding resistance, shared with multiplayer. */
-export const COIN_SURFACE_DECELERATION = PHYSICS.coinSurfaceDeceleration;
-export const STRIKER_SURFACE_DECELERATION = PHYSICS.strikerSurfaceDeceleration;
-export const SPIN_DECELERATION = PHYSICS.spinDeceleration;
-export const REST_ANGULAR_SPEED = PHYSICS.restAngularSpeed;
 
 /** Density of coins and striker. Striker is heavier so it transfers
  *  momentum well without being launched by lighter coins. */
