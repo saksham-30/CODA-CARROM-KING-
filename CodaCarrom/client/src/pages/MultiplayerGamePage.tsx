@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Crown, Loader2, Copy, Check } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Button from '../components/ui/Button';
+import SoundToggle from '../components/ui/SoundToggle';
 import { MultiplayerGame } from '../game/MultiplayerGame';
 import type { GameState } from 'codacarrom-shared';
 import type { GameMode } from 'codacarrom-shared';
@@ -195,6 +196,7 @@ export default function MultiplayerGamePage({ playerName, mode, roomId, onExit }
           </div>
 
           <div className="controls-row">
+            <SoundToggle />
             <Button variant="secondary" onClick={onExit}>
               <RotateCcw size={16} />
               Exit Match

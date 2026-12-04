@@ -1,6 +1,7 @@
 import { io, type Socket } from 'socket.io-client';
 import { BoardRenderer } from './rendering/BoardRenderer';
 import { StrikeController } from './controls/StrikeController';
+import { gameSoundEffects } from './SoundEffects';
 import type { AimInfo } from './types';
 import type { GameMode, GameState, StrikeInput } from 'codacarrom-shared';
 import { EVENT, PHYSICS, type ClientEvent, type ServerEvent } from 'codacarrom-shared';
@@ -76,10 +77,21 @@ export class MultiplayerGame {
       } else if (event.type === 'state') {
         const previous = this.state;
         const now = performance.now();
+        if (previous) {
+          const oldPieces = new Map(previous.pieces.map((piece) => [piece.id, piece]));
+          for (const piece of event.state.pieces) {
+            if (piece.pocketed && !oldPieces.get(piece.id)?.pocketed) gameSoundEffects.pocket();
+          }
+          if (previous.turnNumber !== event.state.turnNumber && event.state.phase === 'aiming') {
+            gameSoundEffects.turn();
+          }
+        }
         this.state = event.state;
         this.snapshots.push({ state: event.state, receivedAt: now });
         if (this.snapshots.length > 12) this.snapshots.shift();
-        this.renderer.addImpacts(event.state.impactEvents ?? []);
+        const impacts = event.state.impactEvents ?? [];
+        this.renderer.addImpacts(impacts);
+        for (const impact of impacts) gameSoundEffects.impact(impact.strength);
         if (
           !previous ||
           previous.phase !== event.state.phase ||
@@ -149,6 +161,7 @@ export class MultiplayerGame {
     if (!this.canAct() || !this.state) return;
     const strikerX = this.state.striker.position.x;
     const input: StrikeInput = { direction, power, strikerX };
+    gameSoundEffects.strike(power);
     this.send({ type: 'strike', input });
     this.aim = null;
   }

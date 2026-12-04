@@ -2,6 +2,7 @@ import { CarromPhysics } from './physics/CarromPhysics';
 import { BoardRenderer } from './rendering/BoardRenderer';
 import { StrikeController } from './controls/StrikeController';
 import { RuleEngine } from './rules/RuleEngine';
+import { gameSoundEffects } from './SoundEffects';
 import type { AimInfo, GameSnapshot, PhysicsDebugInfo } from './types';
 import type { GameMode } from 'codacarrom-shared';
 import type { PracticeDrill } from './drills';
@@ -139,6 +140,7 @@ export class CarromGame {
     this.stepsLastShot = 0;
     this.physics.beginShot();
     this.physics.shoot(direction, power * MAX_SHOT_IMPULSE);
+    gameSoundEffects.strike(power);
     this.emit();
   }
 
@@ -174,7 +176,9 @@ export class CarromGame {
       // produce identical outcomes regardless of frame timing.
       while (this.accumulator >= this.FIXED_STEP && steps < this.MAX_STEPS_PER_FRAME) {
         this.physics.step(this.FIXED_STEP);
-        this.renderer.addImpacts(this.physics.drainImpactEvents());
+        const impacts = this.physics.drainImpactEvents();
+        this.renderer.addImpacts(impacts);
+        for (const impact of impacts) gameSoundEffects.impact(impact.strength);
         this.accumulator -= this.FIXED_STEP;
         steps++;
         this.stepsLastShot++;
@@ -187,6 +191,7 @@ export class CarromGame {
 
       if (settled) {
         this.physics.settleRestingBodies();
+        const previousPlayer = this.rules.activePlayer;
         const resolution = this.rules.finalizeTurn();
         // Apply physics side-effects from the rule resolution.
         if (resolution.returnQueen) {
@@ -210,6 +215,7 @@ export class CarromGame {
           this.winner = resolution.winner;
         } else {
           this.placeStrikerAtBaseline();
+          if (this.rules.activePlayer !== previousPlayer) gameSoundEffects.turn();
         }
         this.accumulator = 0;
         this.emit();
@@ -248,6 +254,7 @@ export class CarromGame {
       const banked = this.physics.didCoinHitCushion(coin);
       this.physics.pocketCoin(coin);
       this.rules.onCoinPocketed(coin);
+      gameSoundEffects.pocket();
       if (
         (this.drill === 'straight-pot' && coin.color === 'white') ||
         (this.drill === 'cushion-bank' && coin.color === 'white' && banked) ||
@@ -259,6 +266,7 @@ export class CarromGame {
     if (striker.active && this.rules.isStrikerPocketed(striker.body.position)) {
       this.physics.pocketStriker();
       this.rules.onStrikerPocketed();
+      gameSoundEffects.foul();
     }
   }
 

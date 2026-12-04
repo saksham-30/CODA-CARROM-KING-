@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Crown, Trophy } from 'lucide-react';
 import Header from '../components/layout/Header';
 import Button from '../components/ui/Button';
+import SoundToggle from '../components/ui/SoundToggle';
 import { CarromGame } from '../game/CarromGame';
 import type { GameSnapshot } from '../game/types';
 import type { GameMode } from 'codacarrom-shared';
@@ -142,6 +143,7 @@ export default function GamePage({ mode, drill, onExit }: GamePageProps) {
           </div>
 
           <div className="controls-row">
+            <SoundToggle />
             <Button variant="secondary" disabled={snap?.phase === 'shooting'} onClick={() => gameRef.current?.rerack()}>
               Rerack
             </Button>
